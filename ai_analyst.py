@@ -214,23 +214,50 @@ def _call_gemini_rest(
         return False, str(exc)
 
 
+def _discover_flash_models(api_key: str) -> List[str]:
+    """Auto-discover live available Gemini Flash models for this API key (future-proof against deprecations)."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+    discovered: List[str] = []
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for m in data.get("models") or []:
+            methods = m.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            name = str(m.get("name", "")).replace("models/", "").strip()
+            low = name.lower()
+            if "gemini" in low and "flash" in low and "image" not in low and "audio" not in low and "tts" not in low:
+                discovered.append(name)
+        # Prefer newest version numbers first (e.g. 3.x before 2.5)
+        discovered.sort(reverse=True)
+    except Exception:
+        pass
+    return discovered
+
+
 def ask_maddy_ai(
     user_prompt: str,
     context_text: str,
     chat_history: Optional[List[Dict[str, str]]] = None,
 ) -> Tuple[bool, str]:
-    """Ask Gemini (with live Google Search grounding + automatic model fallback)."""
+    """Ask Gemini (auto-discovers live models + live Google Search grounding + safe fallback)."""
     api_key = _get_gemini_key()
     if not api_key:
         return False, "GEMINI_API_KEY Streamlit Secrets mein add nahi hai."
 
-    # Try gemini-2.5-flash with live search -> without search -> gemini-2.0-flash fallback
-    attempts = [
-        ("gemini-2.5-flash", True),
-        ("gemini-2.5-flash", False),
-        ("gemini-2.0-flash", True),
-        ("gemini-2.0-flash", False),
-    ]
+    # Build deduplicated candidate list: live discovered models + known latest Flash models
+    candidates: List[str] = []
+    for m in _discover_flash_models(api_key) + ["gemini-3.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+        if m not in candidates:
+            candidates.append(m)
+
+    attempts: List[Tuple[str, bool]] = []
+    for m in candidates[:4]:
+        attempts.append((m, True))
+        attempts.append((m, False))
+
     last_err = ""
     for model, use_search in attempts:
         ok, res = _call_gemini_rest(
@@ -244,7 +271,6 @@ def ask_maddy_ai(
         if ok:
             return True, res
         last_err = res
-        # If API key itself is invalid/quota exceeded (401/403/429), stop retrying immediately
         if any(code in last_err for code in ("HTTP 401", "HTTP 403", "HTTP 429")):
             break
 
