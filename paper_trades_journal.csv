@@ -1,6 +1,7 @@
 id,ticker,sector,setup,entry_date,entry_price,stop_loss,target,qty,status,exit_date,exit_price,realized_pnl,net_pnl_pct,result
-25,HINDUNILVR.NS,FMCG,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Gap Fill Reclaim,2026-11-27 00:32,2141.8,2048.75,2346.5,9.0,OPEN,,,0.0,0.0,OPEN
-24,TRENT.NS,Consumer,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go,2026-11-22 13:59,3256.1,3102.66,3593.67,6.0,OPEN,,,0.0,0.0,OPEN
-23,M&M.NS,Auto,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-11-22 13:58,3545.0,3339.33,3997.48,4.0,CLOSED,2026-12-08 13:03,3339.33,-843.95,-5.95,LOSS
-22,ULTRACEMCO.NS,Cement,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-11-23 00:44,12939.0,12363.86,14204.31,1.0,CLOSED,2026-12-03 18:53,12363.86,-594.55,-4.6,LOSS
-21,MARUTI.NS,Auto,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go,2026-11-23 00:44,14011.0,13227.57,15734.54,1.0,OPEN,,,0.0,0.0,OPEN
+6,HCLTECH.NS,IT,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go,2026-12-08 08:12,1539.6,1440.4,1757.84,10.0,OPEN,,,0.0,0.0,OPEN
+5,MARUTI.NS,Auto,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go,2026-11-23 00:44,14011.0,13227.57,15734.54,1.0,OPEN,,,0.0,0.0,OPEN
+4,ULTRACEMCO.NS,Cement,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-11-23 00:44,12939.0,12363.86,14204.31,1.0,CLOSED,2026-12-03 18:53,12363.86,-594.55,-4.6,LOSS
+3,M&M.NS,Auto,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-11-22 13:58,3545.0,3339.33,3997.48,4.0,CLOSED,2026-12-08 13:03,3339.33,-843.95,-5.95,LOSS
+2,TRENT.NS,Consumer,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go,2026-11-22 13:59,3256.1,3102.66,3593.67,6.0,OPEN,,,0.0,0.0,OPEN
+1,HINDUNILVR.NS,FMCG,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Gap Fill Reclaim,2026-11-27 00:32,2141.8,2048.75,2346.5,9.0,OPEN,,,0.0,0.0,OPEN
