@@ -215,9 +215,10 @@ def _call_gemini_rest(
 
 
 def _discover_flash_models(api_key: str) -> List[str]:
-    """Auto-discover live available Gemini Flash models for this API key (future-proof against deprecations)."""
+    """Auto-discover live stable Gemini Flash models (stable free-tier models first, preview/exp last)."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-    discovered: List[str] = []
+    stable: List[str] = []
+    preview: List[str] = []
     try:
         req = urllib.request.Request(url, method="GET")
         with urllib.request.urlopen(req, timeout=10) as resp:
@@ -228,13 +229,19 @@ def _discover_flash_models(api_key: str) -> List[str]:
                 continue
             name = str(m.get("name", "")).replace("models/", "").strip()
             low = name.lower()
-            if "gemini" in low and "flash" in low and "image" not in low and "audio" not in low and "tts" not in low:
-                discovered.append(name)
-        # Prefer newest version numbers first (e.g. 3.x before 2.5)
-        discovered.sort(reverse=True)
+            if "gemini" not in low or "flash" not in low:
+                continue
+            if any(skip in low for skip in ("image", "audio", "tts", "live", "native", "2.0")):
+                continue
+            if any(tag in low for tag in ("exp", "preview", "thinking")):
+                preview.append(name)
+            else:
+                stable.append(name)
+        stable.sort(reverse=True)
+        preview.sort(reverse=True)
     except Exception:
         pass
-    return discovered
+    return stable + preview
 
 
 def ask_maddy_ai(
@@ -242,36 +249,41 @@ def ask_maddy_ai(
     context_text: str,
     chat_history: Optional[List[Dict[str, str]]] = None,
 ) -> Tuple[bool, str]:
-    """Ask Gemini (auto-discovers live models + live Google Search grounding + safe fallback)."""
+    """Ask Gemini using free-tier-friendly stable Flash models (no search-grounding quota trap)."""
     api_key = _get_gemini_key()
     if not api_key:
         return False, "GEMINI_API_KEY Streamlit Secrets mein add nahi hai."
 
-    # Build deduplicated candidate list: live discovered models + known latest Flash models
+    # Stable free-tier models FIRST (without paid/0-quota search grounding tool), then discovered fallbacks
+    preferred = [
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-3.0-flash",
+        "gemini-flash-latest",
+    ]
     candidates: List[str] = []
-    for m in _discover_flash_models(api_key) + ["gemini-3.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+    for m in preferred + _discover_flash_models(api_key):
         if m not in candidates:
             candidates.append(m)
 
-    attempts: List[Tuple[str, bool]] = []
-    for m in candidates[:4]:
-        attempts.append((m, True))
-        attempts.append((m, False))
-
     last_err = ""
-    for model, use_search in attempts:
+    for model in candidates[:6]:
         ok, res = _call_gemini_rest(
             api_key=api_key,
             model=model,
             user_prompt=user_prompt,
             context_text=context_text,
             chat_history=chat_history,
-            use_google_search=use_search,
+            use_google_search=False,
         )
         if ok:
             return True, res
         last_err = res
-        if any(code in last_err for code in ("HTTP 401", "HTTP 403", "HTTP 429")):
+        # Only stop early if API key itself is invalid (401/403); keep trying other models on 404/429!
+        if any(code in last_err for code in ("HTTP 401", "HTTP 403")):
             break
 
-    return False, f"AI call failed ({last_err}). Apni GEMINI_API_KEY check karo ya 1 minute baad try karo."
+    return (
+        False,
+        f"AI quota/model limit ({last_err}). Agar Google AI Studio pe free quota 0 dikha raha ho, to 1 min baad try karo ya naya AI Studio project key banao.",
+    )
