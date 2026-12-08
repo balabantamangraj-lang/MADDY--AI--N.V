@@ -52,8 +52,18 @@ def _get_gemini_key() -> str:
     return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
+def _get_groq_key() -> str:
+    if _HAS_STREAMLIT:
+        try:
+            if "GROQ_API_KEY" in st.secrets:
+                return str(st.secrets["GROQ_API_KEY"]).strip()
+        except Exception:
+            pass
+    return os.environ.get("GROQ_API_KEY", "").strip()
+
+
 def is_ai_configured() -> bool:
-    return bool(_get_gemini_key())
+    return bool(_get_groq_key() or _get_gemini_key())
 
 
 def build_live_context(
@@ -244,15 +254,87 @@ def _discover_flash_models(api_key: str) -> List[str]:
     return stable + preview
 
 
+
+def _call_groq_rest(
+    api_key: str,
+    user_prompt: str,
+    context_text: str,
+    chat_history: Optional[List[Dict[str, str]]] = None,
+) -> Tuple[bool, str]:
+    """Call Groq OpenAI-compatible REST API (100% free tier, ultra-fast Llama 3.3 70B)."""
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    messages: List[Dict[str, str]] = [{"role": "system", "content": MADDY_SYSTEM_PROMPT}]
+    if chat_history:
+        for turn in chat_history[-4:]:
+            r = "user" if turn.get("role") == "user" else "assistant"
+            txt = str(turn.get("content", "")).strip()
+            if txt:
+                messages.append({"role": r, "content": txt})
+
+    full_user_msg = (
+        f"=== MADDY AI LIVE TERMINAL SNAPSHOT ===\n{context_text}\n"
+        f"=== END SNAPSHOT ===\n\n"
+        f"User ka sawaal: {user_prompt}"
+    )
+    messages.append({"role": "user", "content": full_user_msg})
+
+    last_err = ""
+    for model in ("llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+        payload = {
+            "model": model,
+            "messages": messages,
+            "temperature": 0.4,
+            "max_tokens": 900,
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": "MaddyAI-Terminal/1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            choices = data.get("choices") or []
+            if choices:
+                reply = str(choices[0].get("message", {}).get("content", "")).strip()
+                if reply:
+                    return True, reply
+        except urllib.error.HTTPError as he:
+            err_body = ""
+            try:
+                err_body = he.read().decode("utf-8")[:220]
+            except Exception:
+                pass
+            last_err = f"Groq HTTP {he.code}: {err_body}"
+            if he.code in (401, 403):
+                break
+        except Exception as exc:
+            last_err = str(exc)
+    return False, last_err
+
+
 def ask_maddy_ai(
     user_prompt: str,
     context_text: str,
     chat_history: Optional[List[Dict[str, str]]] = None,
 ) -> Tuple[bool, str]:
-    """Ask Gemini using free-tier-friendly stable Flash models (no search-grounding quota trap)."""
+    """Ask Maddy AI using Groq Free API (if configured) or Gemini Free API."""
+    groq_key = _get_groq_key()
+    if groq_key:
+        ok_g, res_g = _call_groq_rest(groq_key, user_prompt, context_text, chat_history)
+        if ok_g:
+            return True, res_g
+        if not _get_gemini_key():
+            return False, f"Groq AI error ({res_g})."
+
     api_key = _get_gemini_key()
     if not api_key:
-        return False, "GEMINI_API_KEY Streamlit Secrets mein add nahi hai."
+        return False, "Streamlit Secrets mein GROQ_API_KEY (ya GEMINI_API_KEY) add karo."
 
     # Stable free-tier models FIRST (without paid/0-quota search grounding tool), then discovered fallbacks
     preferred = [
