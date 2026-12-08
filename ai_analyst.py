@@ -278,8 +278,43 @@ def _call_groq_rest(
     )
     messages.append({"role": "user", "content": full_user_msg})
 
+    # Auto-discover live available Groq chat models (future-proof against deprecations!)
+    groq_models: List[str] = []
+    try:
+        m_req = urllib.request.Request(
+            "https://api.groq.com/openai/v1/models",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": "MaddyAI-Terminal/1.0",
+            },
+            method="GET",
+        )
+        with urllib.request.urlopen(m_req, timeout=10) as m_resp:
+            m_data = json.loads(m_resp.read().decode("utf-8"))
+        preferred_order = []
+        other_chat = []
+        for m_obj in m_data.get("data") or []:
+            mid = str(m_obj.get("id", "")).strip()
+            low = mid.lower()
+            if not mid:
+                continue
+            if any(skip in low for skip in ("whisper", "tts", "guard", "safeguard", "prompt-guard", "playai", "orpheus", "audio", "embed")):
+                continue
+            if any(good in low for good in ("llama-4", "llama-3.3", "qwen", "gpt-oss", "kimi", "deepseek")):
+                preferred_order.append(mid)
+            else:
+                other_chat.append(mid)
+        preferred_order.sort(reverse=True)
+        groq_models = preferred_order + other_chat
+    except Exception:
+        pass
+
+    for fallback_m in ("llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b"):
+        if fallback_m not in groq_models:
+            groq_models.append(fallback_m)
+
     last_err = ""
-    for model in ("llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+    for model in groq_models[:6]:
         payload = {
             "model": model,
             "messages": messages,
