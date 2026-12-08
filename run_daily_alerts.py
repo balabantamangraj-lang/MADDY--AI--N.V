@@ -27,6 +27,21 @@ from risk import RiskConfig, calculate_position_size
 from scanner import check_nifty_regime, scan_watchlist
 
 
+
+# Official NSE India Market Holidays (auto-skip bot scans on exchange holidays)
+NSE_HOLIDAYS = {
+    "2026-12-25",  # Christmas
+    "2027-01-26",  # Republic Day
+    "2027-03-22",  # Holi
+    "2027-03-26",  # Good Friday
+    "2027-04-14",  # Dr. Baba Saheb Ambedkar Jayanti
+    "2027-05-01",  # Maharashtra Day
+    "2027-08-15",  # Independence Day
+    "2027-10-02",  # Mahatma Gandhi Jayanti
+    "2027-12-25",  # Christmas
+}
+
+
 def run_background_gtt_check(ist_now: str, preloaded_data: dict | None = None) -> None:
     """Pull cloud paper journal, check SL/Target GTT triggers, auto-close, sync, and alert on Telegram."""
     if not is_cloud_sync_configured():
@@ -92,7 +107,12 @@ def main() -> None:
     sl_mult = float(os.environ.get("MADDY_SL_MULT", "2.0"))
     tp_mult = float(os.environ.get("MADDY_TP_MULT", "3.5"))
 
-    ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y, %I:%M %p IST")
+    ist_dt = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    ist_now = ist_dt.strftime("%d %b %Y, %I:%M %p IST")
+    if ist_dt.strftime("%Y-%m-%d") in NSE_HOLIDAYS and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        print(f"NSE Holiday ({ist_dt.strftime('%Y-%m-%d')}) — auto-skipping scheduled scan.")
+        log_activity("NSE_HOLIDAY_SKIP", "NSE", f"Skipped scheduled run on NSE holiday ({ist_now})", source="BOT")
+        return
 
     # Mode 1: Fast silent background GTT monitor (only alerts if SL/Target hits)
     if run_mode == "gtt_only":

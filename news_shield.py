@@ -193,3 +193,29 @@ if _HAS_STREAMLIT:
 else:
     def fetch_market_news_feed(market_mode: str) -> List[Dict[str, str]]:
         return _fetch_market_news_raw(market_mode)
+
+
+def _fetch_open_positions_news_raw(tickers_tuple: tuple[str, ...], per_stock: int = 2) -> List[Dict[str, str]]:
+    """Fetch targeted breaking news for the user's currently OPEN paper positions."""
+    results: List[Dict[str, str]] = []
+    for raw_t in tickers_tuple[:8]:
+        t = str(raw_t).strip().upper()
+        if not t:
+            continue
+        clean_sym = t.replace(".NS", "").replace("-USD", "").replace("=F", "")
+        q = f"{clean_sym} NSE stock share news India" if t.endswith(".NS") else f"{clean_sym} market price news"
+        items = _fetch_rss_headlines(q, max_items=per_stock)
+        for it in items:
+            it_copy = dict(it)
+            it_copy["ticker"] = t
+            results.append(it_copy)
+    return results
+
+
+if _HAS_STREAMLIT:
+    @st.cache_data(ttl=900, show_spinner=False)
+    def fetch_open_positions_news(tickers_tuple: tuple[str, ...]) -> List[Dict[str, str]]:
+        return _fetch_open_positions_news_raw(tickers_tuple)
+else:
+    def fetch_open_positions_news(tickers_tuple: tuple[str, ...]) -> List[Dict[str, str]]:
+        return _fetch_open_positions_news_raw(tickers_tuple)
