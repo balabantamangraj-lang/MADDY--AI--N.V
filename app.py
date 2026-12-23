@@ -22,6 +22,7 @@ from alerts import format_signal_message, send_telegram_alert
 from journal_sync import IST, compute_indian_delivery_bill, check_and_apply_gtt_exits, fetch_activity_log, is_cloud_sync_configured, log_activity, pull_journal_from_github, push_journal_to_github
 from market_intel import compute_market_mood, get_company_health
 from news_shield import fetch_market_news_feed, fetch_open_positions_news, get_news_shield
+from news_brain import analyze_news_and_build_radar
 from backtest import (
     get_current_top5_allocation,
     run_parameter_heatmap,
@@ -2149,6 +2150,65 @@ with tab6:
     else:
         news_items = fetch_market_news_feed(market_mode)
         if news_items:
+            with st.container(border=True):
+                st.markdown("#### 🧠 AI News Brain & Theme Stock Radar")
+                st.caption("News padh kar context samajhta hai aur watchlist stocks ko Maddy AI ke Quant Filter se cross-check karta hai (SL/Risk Gate kabhi override nahi hota).")
+                nb_open_t = []
+                try:
+                    _pt_nb = load_paper_trades()
+                    if _pt_nb is not None and not _pt_nb.empty:
+                        nb_open_t = [str(x).strip() for x in _pt_nb[_pt_nb["status"].astype(str).str.upper() == "OPEN"]["ticker"].dropna().unique()]
+                except Exception:
+                    nb_open_t = []
+                if st.button("🧠 Analyze News & Find Radar Stocks", key="btn_news_brain", use_container_width=True):
+                    with st.spinner("News Brain headlines & watchlist analyze kar raha hai..."):
+                        _nb_res = analyze_news_and_build_radar(
+                            news_items=news_items,
+                            open_tickers=nb_open_t,
+                            scan_df=scan_df,
+                            market_mode=market_mode,
+                            mmi_score=float(mood.get("score", 50.0)),
+                            regime_label=str(regime.get("label", "NEUTRAL")),
+                        )
+                        st.session_state["news_brain_result"] = _nb_res
+                _nb_res = st.session_state.get("news_brain_result")
+                if _nb_res:
+                    if not _nb_res.get("ok"):
+                        st.warning(f"News Brain fallback (keyword shield active): {_nb_res.get('error', 'AI key unavailable')}")
+                    else:
+                        _m_lbl = _nb_res.get("overall_mood", "MIXED")
+                        if _m_lbl == "BULLISH":
+                            st.success(f"**News Mood: {_m_lbl}** — {_nb_res.get('mood_reason', '')}")
+                        elif _m_lbl == "BEARISH":
+                            st.error(f"**News Mood: {_m_lbl}** — {_nb_res.get('mood_reason', '')}")
+                        else:
+                            st.info(f"**News Mood: {_m_lbl}** — {_nb_res.get('mood_reason', '')}")
+                        if _nb_res.get("action_plan"):
+                            st.markdown(f"**💡 Action Plan:** {_nb_res['action_plan']}")
+                        nb_c1, nb_c2 = st.columns(2)
+                        with nb_c1:
+                            if _nb_res.get("key_risks"):
+                                st.markdown("**⚠️ Key Risks**")
+                                for _rk in _nb_res["key_risks"]:
+                                    st.markdown(f"- {_rk}")
+                        with nb_c2:
+                            if _nb_res.get("upcoming_catalysts"):
+                                st.markdown("**📅 Upcoming Catalysts**")
+                                for _ct in _nb_res["upcoming_catalysts"]:
+                                    st.markdown(f"- {_ct}")
+                        _sec_imp = _nb_res.get("sector_impact") or []
+                        if _sec_imp:
+                            st.markdown("**🏭 Sector Impact**")
+                            st.dataframe(pd.DataFrame(_sec_imp), hide_index=True, use_container_width=True)
+                        _r_df = _nb_res.get("radar_df")
+                        if isinstance(_r_df, pd.DataFrame) and not _r_df.empty:
+                            st.markdown("**📡 Theme-Based Stock Radar (Quant Cross-Checked)**")
+                            st.dataframe(_r_df, hide_index=True, use_container_width=True)
+                        _ot_alerts = _nb_res.get("open_trade_alerts") or []
+                        if _ot_alerts:
+                            st.markdown("**🛡️ Open Trade News Alerts**")
+                            st.dataframe(pd.DataFrame(_ot_alerts), hide_index=True, use_container_width=True)
+
             caut_n = sum(1 for x in news_items if x["tag"] == "CAUTION")
             pos_n = sum(1 for x in news_items if x["tag"] == "POSITIVE")
             st.caption(f"Quick Pulse: 🟢 {pos_n} Positive · 🔴 {caut_n} Caution · ⚪ {len(news_items) - pos_n - caut_n} Neutral")

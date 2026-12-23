@@ -30,7 +30,9 @@ from journal_sync import (
     push_journal_to_github,
 )
 from market_intel import compute_market_mood
-from news_shield import get_news_shield
+from news_shield import fetch_market_news_feed, get_news_shield
+from news_brain import analyze_news_and_build_radar, format_news_brain_telegram_snippet
+from ai_analyst import is_ai_configured
 from risk import RiskConfig, calculate_position_size, compute_portfolio_heat, evaluate_trade_gate
 from scanner import check_nifty_regime, scan_watchlist
 
@@ -507,6 +509,24 @@ def main() -> None:
             f"Regime {regime['label']} | MMI {mmi_score:.0f} | {len(sig_rows)} READY signal(s)",
             source="BOT",
         )
+    if is_ai_configured():
+        try:
+            _news_feed = fetch_market_news_feed("India (NSE)")
+            _nb_out = analyze_news_and_build_radar(
+                news_items=_news_feed,
+                open_tickers=[],
+                scan_df=scan_df,
+                market_mode="India (NSE)",
+                mmi_score=mmi_score,
+                regime_label=str(regime.get("label", "NEUTRAL")),
+            )
+            _nb_msg = format_news_brain_telegram_snippet(_nb_out)
+            if _nb_msg:
+                send_telegram_alert(_nb_msg)
+                log_activity("NEWS_BRAIN", "NIFTY50", f"Mood {_nb_out.get('overall_mood', 'MIXED')}", source="BOT_AI")
+        except Exception as _nb_err:
+            print("News Brain optional step skipped:", _nb_err)
+
     if sig_rows and is_cloud_sync_configured():
         ok_sig, msg_sig = append_signals_to_github(pd.DataFrame(sig_rows))
         print("Daily Signals Log:", ok_sig, msg_sig)
