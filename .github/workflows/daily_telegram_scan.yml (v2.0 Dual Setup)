@@ -1,0 +1,57 @@
+name: Maddy AI Auto-Pilot (GTT + Daily Scan + Weekly + Monthly Rebalance)
+
+on:
+  schedule:
+    # Mon-Fri 05:15 UTC = 10:45 AM IST (Silent Background GTT SL/Target & Trailing SL check)
+    - cron: "15 5 * * 1-5"
+    # Mon-Fri 07:15 UTC = 12:45 PM IST (Silent Background GTT SL/Target & Trailing SL check)
+    - cron: "15 7 * * 1-5"
+    # Mon-Fri 09:40 UTC = 3:10 PM IST (Full Daily NSE Scan + GTT + 5-Guard Auto Paper Buy)
+    - cron: "40 9 * * 1-5"
+    # Mon-Fri 10:15 UTC = 3:45 PM IST (Post-Close Final GTT SL/Target check)
+    - cron: "15 10 * * 1-5"
+    # Sunday 04:30 UTC = 10:00 AM IST (Sunday Weekly Performance Telegram Card)
+    - cron: "30 4 * * 0"
+    # 1st of every month 03:45 UTC = 09:15 AM IST (Top-5 Momentum Monthly Rebalance Alert)
+    - cron: "45 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      run_mode:
+        description: "Run mode (daily_full, gtt_only, weekly_report, monthly_rebalance)"
+        required: false
+        default: "daily_full"
+      auto_paper_buy:
+        description: "Enable 5-Guard Auto Paper Buy (true/false)"
+        required: false
+        default: "true"
+
+permissions:
+  contents: write
+
+jobs:
+  scan-and-gtt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Maddy AI Auto-GTT, Scanner, Weekly & Monthly Rebalance
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+          MADDY_RUN_MODE: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.run_mode || 'daily_full') || (github.event.schedule == '45 3 1 * *' && 'monthly_rebalance' || (github.event.schedule == '30 4 * * 0' && 'weekly_report' || (github.event.schedule == '40 9 * * 1-5' && 'daily_full' || 'gtt_only'))) }}
+          MADDY_AUTO_PAPER_BUY: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.auto_paper_buy || 'true') || 'true' }}
+          MADDY_CAPITAL: "100000"
+          MADDY_SL_MULT: "2.0"
+          MADDY_TP_MULT: "3.5"
+        run: python run_daily_alerts.py
