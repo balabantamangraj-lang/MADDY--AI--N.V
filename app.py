@@ -1434,7 +1434,8 @@ with tab2:
     if show_vol:
         fig.update_yaxes(side="right", gridcolor="#162440", showticklabels=False, row=2, col=1)
 
-    st.plotly_chart(fig, width="stretch", config={"scrollZoom": True, "displaylogo": False})
+    if "Plotly" in chart_engine:
+        st.plotly_chart(fig, width="stretch", config={"scrollZoom": True, "displaylogo": False})
 
     c_fvg, c_gap = st.columns(2)
     with c_fvg:
