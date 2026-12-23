@@ -178,6 +178,15 @@ def _fetch_company_health_raw(ticker: str) -> Dict[str, Any]:
         margin = safe_float(info.get("profitMargins"), default=0.0) * 100.0
         rev_growth = safe_float(info.get("revenueGrowth"), default=0.0) * 100.0
 
+        # Guard: if yfinance returned all empty/N/A ratios, do NOT output a fake 50/100 score
+        if pe <= 0 and roe == 0 and dte < 0 and margin == 0 and rev_growth == 0:
+            return {
+                "applicable": False,
+                "badge": "⚪ Fundamentals N/A",
+                "score": None,
+                "note": "Yahoo Finance par is stock ke financial ratios abhi available nahi hain.",
+            }
+
         score = 50
         flags = []
         strengths = []

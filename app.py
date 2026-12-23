@@ -5,6 +5,7 @@ Deploy free from your phone via GitHub + Streamlit Community Cloud!
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -16,8 +17,9 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from ai_analyst import ask_maddy_ai, build_live_context, is_ai_configured
+from voice_ai import synthesize_voice_reply
 from alerts import format_signal_message, send_telegram_alert
-from journal_sync import check_and_apply_gtt_exits, fetch_activity_log, is_cloud_sync_configured, log_activity, pull_journal_from_github, push_journal_to_github
+from journal_sync import IST, compute_indian_delivery_bill, check_and_apply_gtt_exits, fetch_activity_log, is_cloud_sync_configured, log_activity, pull_journal_from_github, push_journal_to_github
 from market_intel import compute_market_mood, get_company_health
 from news_shield import fetch_market_news_feed, fetch_open_positions_news, get_news_shield
 from backtest import (
@@ -113,54 +115,80 @@ def jump_to_chart(ticker: str) -> None:
 
 
 
-def compute_indian_delivery_bill(
-    entry_price: float,
-    exit_price: float,
-    qty: float,
-    is_nse: bool = True,
-) -> Dict[str, float]:
-    """Compute realistic Indian Equity Delivery Contract Note charges (Brokerage Rs 0 + Govt taxes + DP)."""
-    buy_val = float(entry_price) * float(qty)
-    sell_val = float(exit_price) * float(qty)
-    turnover = buy_val + sell_val
-    gross_pnl = (float(exit_price) - float(entry_price)) * float(qty)
-
-    if is_nse:
-        brokerage = 0.0
-        stt = turnover * 0.001  # 0.1% on Buy + 0.1% on Sell
-        stamp_duty = buy_val * 0.00015  # 0.015% on Buy
-        exchange_fee = turnover * 0.0000325
-        sebi_fee = turnover * 0.000001
-        gst = (brokerage + exchange_fee + sebi_fee) * 0.18
-        dp_charge = 15.93 if sell_val > 0 else 0.0  # Standard CDSL DP charge incl. GST
-    else:
-        brokerage = buy_val * 0.0015
-        stt = 0.0
-        stamp_duty = 0.0
-        exchange_fee = 0.0
-        sebi_fee = 0.0
-        gst = 0.0
-        dp_charge = 0.0
-
-    other_govt = stamp_duty + exchange_fee + sebi_fee + gst
-    total_charges = brokerage + stt + other_govt + dp_charge
-    net_in_hand = gross_pnl - total_charges
-    net_pct = ((net_in_hand / buy_val) * 100.0) if buy_val > 0 else 0.0
-    return {
-        "buy_val": round(buy_val, 2),
-        "sell_val": round(sell_val, 2),
-        "gross_pnl": round(gross_pnl, 2),
-        "brokerage": round(brokerage, 2),
-        "stt": round(stt, 2),
-        "other_govt": round(other_govt, 2),
-        "dp_charge": round(dp_charge, 2),
-        "total_charges": round(total_charges, 2),
-        "net_in_hand": round(net_in_hand, 2),
-        "net_pct": round(net_pct, 2),
-    }
 
 
+def render_tradingview_lightweight_chart(
+    df_chart: pd.DataFrame,
+    show_ema: bool = True,
+    show_vol: bool = True,
+    trade_level: Optional[Dict[str, Any]] = None,
+    height: int = 440,
+) -> None:
+    """Render 60fps TradingView Lightweight Charts (pinch-zoom, smooth touch pan, auto Y-axis, EMA20/50, Volume, Entry/SL/TP)."""
+    if df_chart is None or df_chart.empty:
+        return
+    candles, ema20_pts, ema50_pts, vol_pts = [], [], [], []
+    for dt_idx, r in df_chart.iterrows():
+        t_str = pd.Timestamp(dt_idx).strftime("%Y-%m-%d")
+        o, h, l, c = safe_float(r["Open"]), safe_float(r["High"]), safe_float(r["Low"]), safe_float(r["Close"])
+        v = safe_float(r.get("Volume", 0.0))
+        candles.append({"time": t_str, "open": round(o, 2), "high": round(h, 2), "low": round(l, 2), "close": round(c, 2)})
+        if pd.notna(r.get("EMA20")):
+            ema20_pts.append({"time": t_str, "value": round(safe_float(r["EMA20"]), 2)})
+        if pd.notna(r.get("EMA50")):
+            ema50_pts.append({"time": t_str, "value": round(safe_float(r["EMA50"]), 2)})
+        vol_pts.append({"time": t_str, "value": round(v, 0), "color": "rgba(38,166,154,0.42)" if c >= o else "rgba(239,83,80,0.42)"})
 
+    lines_js = ""
+    if trade_level and trade_level.get("entry", 0) > 0:
+        is_op = trade_level.get("mode") == "OPEN"
+        e_lbl = "Entry" if is_op else "Plan Entry"
+        sl_lbl = "SL" if is_op else "Plan SL"
+        tp_lbl = "TP" if is_op else "Plan TP"
+        lines_js += f"""
+        candleSeries.createPriceLine({{ price: {float(trade_level['entry']):.2f}, color: '#2962ff', lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: '{e_lbl}' }});
+        """
+        if trade_level.get("sl", 0) > 0:
+            lines_js += f"""
+            candleSeries.createPriceLine({{ price: {float(trade_level['sl']):.2f}, color: '#ef5350', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: '{sl_lbl}' }});
+            """
+        if trade_level.get("tp", 0) > 0:
+            lines_js += f"""
+            candleSeries.createPriceLine({{ price: {float(trade_level['tp']):.2f}, color: '#26a69a', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: '{tp_lbl}' }});
+            """
+
+    html_code = f"""
+    <div id="tv_chart_box" style="width:100%;height:{height}px;border-radius:12px;overflow:hidden;border:1px solid #1E3A5F;background:#0B1324;"></div>
+    <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+    <script>
+      const box = document.getElementById('tv_chart_box');
+      const chart = LightweightCharts.createChart(box, {{
+        width: box.clientWidth || 360,
+        height: {height},
+        layout: {{ background: {{ type: 'solid', color: '#0B1324' }}, textColor: '#CBD5E1', fontFamily: 'Inter, sans-serif' }},
+        grid: {{ vertLines: {{ color: 'rgba(30, 58, 95, 0.45)' }}, horzLines: {{ color: 'rgba(30, 58, 95, 0.45)' }} }},
+        crosshair: {{ mode: LightweightCharts.CrosshairMode.Normal }},
+        rightPriceScale: {{ borderColor: '#1E3A5F', autoScale: true }},
+        timeScale: {{ borderColor: '#1E3A5F', timeVisible: false }},
+        handleScroll: {{ vertTouchDrag: false }},
+      }});
+      const candleSeries = chart.addCandlestickSeries({{
+        upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350'
+      }});
+      candleSeries.setData({json.dumps(candles)});
+      {f"const e20 = chart.addLineSeries({{ color: '#2962ff', lineWidth: 2, priceLineVisible: false }}); e20.setData({json.dumps(ema20_pts)});" if show_ema else ""}
+      {f"const e50 = chart.addLineSeries({{ color: '#ff9800', lineWidth: 1.5, lineStyle: 2, priceLineVisible: false }}); e50.setData({json.dumps(ema50_pts)});" if show_ema else ""}
+      {f"const volS = chart.addHistogramSeries({{ priceFormat: {{ type: 'volume' }}, priceScaleId: '' }}); volS.priceScale().applyOptions({{ scaleMargins: {{ top: 0.80, bottom: 0 }} }}); volS.setData({json.dumps(vol_pts)});" if show_vol else ""}
+      {lines_js}
+      chart.timeScale().fitContent();
+      new ResizeObserver(entries => {{
+        if (entries.length && entries[0].contentRect.width > 0) {{
+          chart.applyOptions({{ width: entries[0].contentRect.width }});
+        }}
+      }}).observe(box);
+    </script>
+    """
+    components.html(html_code, height=height + 12)
 
 def build_svg_sparkline(prices: List[float], color: str, uid: str) -> str:
     """Build a crisp glowing SVG area sparkline (Royal Sapphire card style) from recent closing prices."""
@@ -260,7 +288,7 @@ def add_paper_trade(
                 ticker,
                 sector,
                 setup,
-                datetime.now().strftime("%Y-%m-%d %H:%M"),
+                datetime.now(IST).strftime("%Y-%m-%d %H:%M"),
                 round(float(entry_price), 2),
                 round(float(stop_loss), 2),
                 round(float(target), 2),
@@ -278,15 +306,20 @@ def add_paper_trade(
 def close_paper_trade(trade_id: int, exit_price: float) -> None:
     init_paper_db()
     with sqlite3.connect(DB_PATH) as conn:
-        cur = conn.execute("SELECT entry_price, qty FROM paper_trades WHERE id = ?", (trade_id,))
+        cur = conn.execute("SELECT ticker, entry_price, qty FROM paper_trades WHERE id = ?", (trade_id,))
         row = cur.fetchone()
         if not row:
             return
-        entry_p, qty = float(row[0]), float(row[1])
+        ticker, entry_p, qty = str(row[0] or ""), float(row[1]), float(row[2])
         exit_p = float(exit_price)
-        charges = (entry_p * qty) * 0.0015  # 0.15% brokerage + STT + slippage
-        net_pnl = round(((exit_p - entry_p) * qty) - charges, 2)
-        net_pnl_pct = round((((exit_p - entry_p) / entry_p) * 100.0) - 0.15, 2) if entry_p > 0 else 0.0
+        bill = compute_indian_delivery_bill(
+            entry_price=entry_p,
+            exit_price=exit_p,
+            qty=qty,
+            is_nse=ticker.endswith(".NS"),
+        )
+        net_pnl = bill["net_in_hand"]
+        net_pnl_pct = bill["net_pct"]
         res_lbl = "WIN" if net_pnl > 0 else "LOSS"
         conn.execute(
             """
@@ -294,7 +327,7 @@ def close_paper_trade(trade_id: int, exit_price: float) -> None:
             SET status = 'CLOSED', exit_date = ?, exit_price = ?, realized_pnl = ?, net_pnl_pct = ?, result = ?
             WHERE id = ?
             """,
-            (datetime.now().strftime("%Y-%m-%d %H:%M"), round(exit_p, 2), net_pnl, net_pnl_pct, res_lbl, trade_id),
+            (datetime.now(IST).strftime("%Y-%m-%d %H:%M"), round(exit_p, 2), net_pnl, net_pnl_pct, res_lbl, trade_id),
         )
         conn.commit()
     if is_cloud_sync_configured():
@@ -506,9 +539,9 @@ with st.sidebar:
     )
     strategy_mode = st.selectbox(
         "Strategy Engine Mode",
-        ["Top-5 Momentum Rotation (Monthly Leaders)", "Alpha Growth (2.2:1 R:R + Chandelier Trail)", "High Accuracy (EMA200 + RSI2 Snapback)", "High Win-Rate (Pullback + Partial Lock)", "Balanced (Fixed TP)"],
+        ["Balanced (Fixed TP)", "Top-5 Momentum Rotation (Monthly Leaders)", "High Win-Rate (Pullback + Partial Lock)", "Alpha Growth (2.2:1 R:R + Chandelier Trail)", "High Accuracy (EMA200 + RSI2 Snapback)"],
         index=0,
-        help="Alpha Growth filters for Nifty-outperforming RS Leaders, shifts SL to breakeven at +1.5R, and trails winners with a 2x ATR Chandelier stop.",
+        help="Balanced (Fixed TP) stays 100% synced with daily Scan & Paper Trading (+22.66% 3Y backtest). Switch to Top-5 Momentum Rotation (+66.52% 3Y) for monthly rebalancing.",
     )
     risk_per_trade_pct = st.slider(
         "Risk per Trade (%)",
@@ -761,6 +794,7 @@ with tab1:
         nifty_df=nifty_df,
         capital=float(capital),
         allow_fractional=allow_frac,
+        top_n=top_n_val,
     )
     with st.container(border=True):
         st.subheader(f"This Month's Top-{top_n_val} Portfolio Action Plan")
@@ -838,9 +872,46 @@ with tab1:
         if ready_df.empty:
             st.info("Abhi koi stock READY criteria pass nahi kar raha (ya Nifty 50 macro bearish hai).")
         else:
+            # Batch 1 Risk Gate: build live portfolio context for evaluate_trade_gate()
+            _live_paper_df = load_paper_trades()
+            _live_open_df = _live_paper_df[_live_paper_df["status"] == "OPEN"] if not _live_paper_df.empty else pd.DataFrame()
+            _live_closed_df = _live_paper_df[_live_paper_df["status"] == "CLOSED"] if not _live_paper_df.empty else pd.DataFrame()
+            _live_prices = {t: safe_float(df["Close"].iloc[-1]) for t, df in stock_data.items() if not df.empty}
+            _live_open_pos: Dict[str, dict] = {}
+            _live_unreal = 0.0
+            for _, _pr in _live_open_df.iterrows():
+                _pt = str(_pr["ticker"])
+                _pe = safe_float(_pr["entry_price"])
+                _pq = float(_pr["qty"])
+                _ltp = _live_prices.get(_pt, _pe)
+                _live_unreal += (_ltp - _pe) * _pq
+                _live_open_pos[_pt] = {
+                    "entry": _pe,
+                    "stop_loss": safe_float(_pr["stop_loss"]),
+                    "qty": _pq,
+                    "sector": str(_pr.get("sector", "")) or get_sector(_pt),
+                }
+            _live_realized = safe_float(_live_closed_df["realized_pnl"].sum()) if not _live_closed_df.empty else 0.0
+            _live_equity = max(1.0, float(capital) + _live_realized + _live_unreal)
+            _live_peak = max(float(capital), _live_equity)
+            _close_mat = {t: df["Close"] for t, df in stock_data.items() if not df.empty and "Close" in df.columns}
+            _live_returns_df = pd.DataFrame(_close_mat).pct_change() if _close_mat else pd.DataFrame()
+
             cols = st.columns(min(3, len(ready_df)))
             for idx, (_, row) in enumerate(ready_df.iterrows()):
-                qty = round(float(row["Qty (1% Risk)"]), 4) if allow_frac else int(row["Qty (1% Risk)"])
+                gate_ok, gate_qty, gate_reason = evaluate_trade_gate(
+                    ticker=str(row["Ticker"]),
+                    entry_price=float(row["Entry"]),
+                    stop_loss=float(row["StopLoss"]),
+                    equity=_live_equity,
+                    peak_equity=_live_peak,
+                    open_positions=_live_open_pos,
+                    returns_df=_live_returns_df,
+                    current_prices=_live_prices,
+                    config=risk_cfg,
+                    allow_fractional=allow_frac,
+                )
+                qty = (round(float(gate_qty), 4) if allow_frac else int(gate_qty)) if gate_ok else (round(float(row["Qty (1% Risk)"]), 4) if allow_frac else int(row["Qty (1% Risk)"]))
                 with cols[idx % len(cols)]:
                     with st.container(border=True):
                         st.markdown(f"### {row['Ticker']} · {row['Score']}/100")
@@ -852,36 +923,56 @@ with tab1:
                         st.write(f"**ATR Stop-Loss:** {curr}{row['StopLoss']:,.2f} · **Target:** {curr}{row['Target']:,.2f}")
                         st.write(f"**{risk_per_trade_pct:.2f}% Risk Qty:** `{qty}` {'units' if allow_frac else 'shares'} (Cost: **{curr}{pos_cost:,.0f}**)")
                         st.caption(f"Max Risk: {curr}{max_risk_amt:,.0f} · Est. Reward: {curr}{est_reward_amt:,.0f}")
+                        if gate_ok:
+                            st.caption("🛡️ Risk Gate: **APPROVED** (Heat, Sector, Corr & Duplicate OK)")
+                        else:
+                            st.error(f"🚫 Risk Gate Blocked: {gate_reason}")
 
                         b1, b2, b3 = st.columns(3)
-                        if b1.button("Paper Buy" if is_admin else "🔒 Paper Buy", key=f"pb_{row['Ticker']}", width="stretch", disabled=not is_admin):
-                            if qty > 0:
+                        if b1.button("Paper Buy" if is_admin else "🔒 Paper Buy", key=f"pb_{row['Ticker']}", width="stretch", disabled=(not is_admin) or (not gate_ok)):
+                            if qty > 0 and gate_ok:
                                 st.session_state["_confirm_pb_ticker"] = str(row["Ticker"])
                         if st.session_state.get("_confirm_pb_ticker") == str(row["Ticker"]):
                             st.warning(f"Confirm Paper Buy **{row['Ticker']}** ({qty} qty @ {curr}{row['Entry']:,.2f})?")
                             cb1, cb2 = st.columns(2)
                             if cb1.button("✅ Yes, Buy", key=f"pb_yes_{row['Ticker']}", width="stretch"):
                                 st.session_state.pop("_confirm_pb_ticker", None)
-                                add_paper_trade(
-                                    ticker=row["Ticker"],
-                                    sector=row["Sector"],
-                                    setup=row["Setup"],
-                                    entry_price=row["Entry"],
-                                    stop_loss=row["StopLoss"],
-                                    target=row["Target"],
-                                    qty=qty,
+                                _ok_now, _qty_now, _rsn_now = evaluate_trade_gate(
+                                    ticker=str(row["Ticker"]),
+                                    entry_price=float(row["Entry"]),
+                                    stop_loss=float(row["StopLoss"]),
+                                    equity=_live_equity,
+                                    peak_equity=_live_peak,
+                                    open_positions=_live_open_pos,
+                                    returns_df=_live_returns_df,
+                                    current_prices=_live_prices,
+                                    config=risk_cfg,
+                                    allow_fractional=allow_frac,
                                 )
-                                try:
-                                    log_activity(
-                                        "PAPER_BUY",
-                                        str(row["Ticker"]),
-                                        f"Qty {qty} @ {curr}{row['Entry']:,.2f} | SL {curr}{row['StopLoss']:,.2f} | TP {curr}{row['Target']:,.2f}",
-                                        source="APP",
+                                if not _ok_now:
+                                    st.error(f"🛡️ Risk Gate Blocked: {_rsn_now}")
+                                else:
+                                    final_qty = round(float(_qty_now), 4) if allow_frac else int(_qty_now)
+                                    add_paper_trade(
+                                        ticker=row["Ticker"],
+                                        sector=row["Sector"],
+                                        setup=row["Setup"],
+                                        entry_price=row["Entry"],
+                                        stop_loss=row["StopLoss"],
+                                        target=row["Target"],
+                                        qty=final_qty,
                                     )
-                                except Exception:
-                                    pass
-                                st.toast(f"Paper trade logged for {row['Ticker']} ({qty} qty)!")
-                                st.rerun()
+                                    try:
+                                        log_activity(
+                                            "PAPER_BUY",
+                                            str(row["Ticker"]),
+                                            f"Qty {final_qty} @ {curr}{row['Entry']:,.2f} | SL {curr}{row['StopLoss']:,.2f} | TP {curr}{row['Target']:,.2f}",
+                                            source="APP",
+                                        )
+                                    except Exception:
+                                        pass
+                                    st.toast(f"Paper trade logged for {row['Ticker']} ({final_qty} qty)!")
+                                    st.rerun()
                             if cb2.button("❌ Cancel", key=f"pb_no_{row['Ticker']}", width="stretch"):
                                 st.session_state.pop("_confirm_pb_ticker", None)
                                 st.rerun()
@@ -962,6 +1053,72 @@ with tab2:
         """,
         unsafe_allow_html=True,
     )
+
+    chart_engine = st.radio(
+        "Chart Engine",
+        ["⚡ TradingView Interactive (Mobile 60fps)", "📐 Plotly SMC (FVG & Gaps)"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="chart_engine_choice",
+    )
+
+    _tv_trade_level = None
+    if show_levels:
+        try:
+            _p_all_tv = load_paper_trades()
+            if not _p_all_tv.empty:
+                _p_op_tv = _p_all_tv[
+                    (_p_all_tv["ticker"] == selected_ticker)
+                    & (_p_all_tv["status"].astype(str).str.upper() == "OPEN")
+                ]
+                if not _p_op_tv.empty:
+                    _tr_tv = _p_op_tv.iloc[0]
+                    _tv_trade_level = {
+                        "mode": "OPEN",
+                        "entry": safe_float(_tr_tv["entry_price"]),
+                        "sl": safe_float(_tr_tv["stop_loss"]),
+                        "tp": safe_float(_tr_tv["target"]),
+                        "qty": safe_float(_tr_tv["qty"]),
+                    }
+        except Exception:
+            _tv_trade_level = None
+        if _tv_trade_level is None and not scan_df.empty:
+            _sm_tv = scan_df[(scan_df["Ticker"] == selected_ticker) & (scan_df["Status"] == "READY")]
+            if not _sm_tv.empty:
+                _sr_tv = _sm_tv.iloc[0]
+                _tv_trade_level = {
+                    "mode": "READY",
+                    "entry": safe_float(_sr_tv["Entry"]),
+                    "sl": safe_float(_sr_tv["StopLoss"]),
+                    "tp": safe_float(_sr_tv["Target"]),
+                    "qty": safe_float(_sr_tv.get("Qty (1% Risk)", 0)),
+                }
+
+    if "TradingView" in chart_engine:
+        render_tradingview_lightweight_chart(
+            df_chart=df_chart,
+            show_ema=show_ema,
+            show_vol=show_vol,
+            trade_level=_tv_trade_level,
+            height=430,
+        )
+        if _tv_trade_level and _tv_trade_level["entry"] > 0:
+            if _tv_trade_level["mode"] == "OPEN":
+                _live_pnl_tv = (ltp - _tv_trade_level["entry"]) * _tv_trade_level["qty"]
+                st.caption(
+                    f"📌 **Active Paper Position:** Qty `{_tv_trade_level['qty']}` · "
+                    f"Entry `{curr}{_tv_trade_level['entry']:,.2f}` · "
+                    f"SL `{curr}{_tv_trade_level['sl']:,.2f}` · "
+                    f"TP `{curr}{_tv_trade_level['tp']:,.2f}` · "
+                    f"Live P&L: **{curr}{_live_pnl_tv:+,.2f}**"
+                )
+            else:
+                st.caption(
+                    f"🎯 **READY Signal Levels:** Plan Entry `{curr}{_tv_trade_level['entry']:,.2f}` · "
+                    f"SL `{curr}{_tv_trade_level['sl']:,.2f}` · "
+                    f"TP `{curr}{_tv_trade_level['tp']:,.2f}`"
+                )
+        st.caption("Pinch-to-zoom aur swipe pan 60fps par active hai. FVG/Gap boxes dekhne ke liye **Plotly SMC** par switch karein.")
 
     if show_vol:
         fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=[0.78, 0.22])
@@ -1467,7 +1624,8 @@ with tab4:
             )
         )
         style_tradingview(fig_hm, height=360, right_axis=False, show_crosshair=False)
-        fig_hm.update_layout(title="Net Return % (SL vs TP ATR Multipliers)")
+        _hm_title = "Net Return % (Top-N vs Emergency Stop)" if "Momentum Rotation" in str(strategy_mode) else "Net Return % (SL vs TP ATR Multipliers)"
+        fig_hm.update_layout(title=_hm_title)
         st.plotly_chart(fig_hm, width="stretch", config={"displaylogo": False})
 
         st.markdown("**Walk-Forward Optimization (In-Sample → Unseen Out-of-Sample)**")
@@ -1509,9 +1667,9 @@ with tab5:
                 pct_s = f"{ev.get('net_pnl_pct', 0.0):+.2f}%"
                 res_s = ev.get("result", "")
                 if "TARGET" in ev["reason"]:
-                    st.success(f"🎯 {ev['reason']} ({res_s}): **{ev['ticker']}** auto-closed @ {curr}{ev['exit_price']:,.2f} | Net P&L (after 0.15% charges): {curr}{ev['realized_pnl']:+,.2f} ({pct_s})")
+                    st.success(f"🎯 {ev['reason']} ({res_s}): **{ev['ticker']}** auto-closed @ {curr}{ev['exit_price']:,.2f} | Net P&L (after exact taxes & DP): {curr}{ev['realized_pnl']:+,.2f} ({pct_s})")
                 else:
-                    st.warning(f"🛑 {ev['reason']} ({res_s}): **{ev['ticker']}** auto-closed @ {curr}{ev['exit_price']:,.2f} | Net P&L (after 0.15% charges): {curr}{ev['realized_pnl']:+,.2f} ({pct_s})")
+                    st.warning(f"🛑 {ev['reason']} ({res_s}): **{ev['ticker']}** auto-closed @ {curr}{ev['exit_price']:,.2f} | Net P&L (after exact taxes & DP): {curr}{ev['realized_pnl']:+,.2f} ({pct_s})")
     open_df = paper_df[paper_df["status"] == "OPEN"] if not paper_df.empty else pd.DataFrame()
     closed_df = paper_df[paper_df["status"] == "CLOSED"] if not paper_df.empty else pd.DataFrame()
 
@@ -1624,6 +1782,76 @@ with tab5:
         else:
             st.info("No open paper positions yet. Click **Paper Buy** in Tab 1 or log a trade below.")
 
+    # Batch 3: Live Paper Equity Curve (mark-to-market daily portfolio curve)
+    if not paper_df.empty and not nifty_df.empty:
+        try:
+            _eq_dates = nifty_df.index[-45:]
+            _eq_vals = []
+            for _d in _eq_dates:
+                _d_norm = pd.Timestamp(_d).tz_localize(None).normalize() if getattr(pd.Timestamp(_d), "tz", None) else pd.Timestamp(_d).normalize()
+                _real_d = 0.0
+                _unreal_d = 0.0
+                for _, _tr in paper_df.iterrows():
+                    try:
+                        _ed = pd.Timestamp(str(_tr["entry_date"])).normalize()
+                    except Exception:
+                        continue
+                    if _d_norm < _ed:
+                        continue
+                    _st = str(_tr.get("status", "")).upper()
+                    _xd = None
+                    if _st == "CLOSED" and pd.notna(_tr.get("exit_date")) and str(_tr.get("exit_date")).strip():
+                        try:
+                            _xd = pd.Timestamp(str(_tr["exit_date"])).normalize()
+                        except Exception:
+                            _xd = None
+                    if _xd is not None and _d_norm >= _xd:
+                        _real_d += safe_float(_tr.get("realized_pnl", 0.0))
+                    else:
+                        _tk = str(_tr["ticker"])
+                        _ep = safe_float(_tr["entry_price"])
+                        _qt = float(_tr["qty"])
+                        _px_d = _ep
+                        if _tk in stock_data and not stock_data[_tk].empty:
+                            _s_df = stock_data[_tk]
+                            _s_idx = pd.to_datetime(_s_df.index)
+                            if getattr(_s_idx, "tz", None) is not None:
+                                _s_idx = _s_idx.tz_localize(None)
+                            _mask = _s_idx <= _d_norm
+                            if _mask.any():
+                                _px_d = safe_float(_s_df["Close"].iloc[_mask.nonzero()[0][-1]], default=_ep)
+                        _unreal_d += (_px_d - _ep) * _qt
+                _eq_vals.append({"Date": _d_norm, "Equity": round(float(capital) + _real_d + _unreal_d, 2)})
+            if _eq_vals:
+                _eq_live_df = pd.DataFrame(_eq_vals)
+                _eq_col = "#10B981" if _eq_live_df["Equity"].iloc[-1] >= float(capital) else "#3B82F6"
+                _fig_peq = go.Figure(
+                    go.Scatter(
+                        x=_eq_live_df["Date"],
+                        y=_eq_live_df["Equity"],
+                        mode="lines",
+                        fill="tozeroy",
+                        line=dict(color=_eq_col, width=2.2),
+                        fillcolor="rgba(59, 130, 246, 0.14)",
+                        name="Live Paper Equity",
+                    )
+                )
+                _fig_peq.add_hline(y=float(capital), line_dash="dot", line_color="#64748B", line_width=1)
+                style_tradingview(_fig_peq, height=230, right_axis=True, show_crosshair=True)
+                _fig_peq.update_layout(title="Live Paper Equity Curve (Last 45 Trading Days)", margin=dict(l=8, r=14, t=34, b=10))
+                st.plotly_chart(_fig_peq, width="stretch", config={"displaylogo": False})
+        except Exception:
+            pass
+
+    # Sector Weak lookup for Open Position badges
+    _weak_sectors_set = set()
+    try:
+        _sec_radar_df = compute_sector_strength(scan_df) if not scan_df.empty else pd.DataFrame()
+        if not _sec_radar_df.empty:
+            _weak_sectors_set = set(_sec_radar_df[_sec_radar_df["Avg_RS%"] <= 0.0]["Sector"].tolist())
+    except Exception:
+        _weak_sectors_set = set()
+
     # Open Positions Management
     st.subheader("Open Paper Positions")
     st.caption("Auto-GTT Active: SL ya Target touch hote hi position apne aap close hoke GitHub Cloud mein save ho jayegi (Manual Close bhi available hai).")
@@ -1654,6 +1882,7 @@ with tab5:
                     <div>
                       <span style="font-size:15px;font-weight:800;color:#FFFFFF;letter-spacing:0.2px;">{_t_sym}</span>
                       <span style="font-size:11px;color:#93C5FD;margin-left:6px;">{r['sector']} · Qty {qty_v}</span>
+                      {('<span style="font-size:10px;font-weight:700;color:#F59E0B;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);padding:2px 7px;border-radius:999px;margin-left:6px;">⚠️ Sector Weak</span>' if str(r['sector']) in _weak_sectors_set else '')}
                     </div>
                     <div style="font-size:12px;font-weight:700;color:{acc_col};background:{acc_col}22;border:1px solid {acc_col}55;padding:3px 10px;border-radius:999px;">
                       {_pnl_sign}{curr}{abs(u_pnl):,.2f} ({u_pct:+.2f}%)
@@ -2005,10 +2234,19 @@ with tab7:
         if st.session_state["maddy_ai_chat"]:
             msgs = st.session_state["maddy_ai_chat"]
             pairs = [(msgs[i], msgs[i + 1]) for i in range(0, len(msgs) - 1, 2)]
-            for u_msg, a_msg in reversed(pairs):
+            for p_idx, (u_msg, a_msg) in enumerate(reversed(pairs)):
                 with st.container(border=True):
                     st.markdown(f"**🧑 You:** {u_msg['content']}")
                     st.markdown(f"**🤖 Maddy AI:**\n\n{a_msg['content']}")
+                    _v_key = f"voice_play_{p_idx}_{len(pairs)}"
+                    if st.button("🔊 Suno (Voice AI)", key=_v_key):
+                        with st.spinner("Maddy AI voice ready kar raha hai..."):
+                            _audio_bytes, _v_src = synthesize_voice_reply(str(a_msg["content"]))
+                        if _audio_bytes:
+                            st.audio(_audio_bytes, format="audio/mp3")
+                            st.caption(f"🎙️ {_v_src}")
+                        else:
+                            st.caption(f"⚠️ {_v_src}")
         else:
             st.caption("Upar koi bhi 1-tap button dabao ya apna sawaal likh kar pucho!")
 

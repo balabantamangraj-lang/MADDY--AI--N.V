@@ -31,7 +31,7 @@ class RiskConfig:
     max_correlation: float = 0.80
     kill_switch_dd_pct: float = 0.25
     min_rr_ratio: float = 2.2              # Lock minimum 2.2:1 Reward-to-Risk
-    be_trigger_r: float = 1.6              # Shift SL to Break-Even at +1.2R
+    be_trigger_r: float = 1.0              # Shift SL to Break-Even at +1.0R (3Y backtest proven)
     chandelier_atr_mult: float = 2.5       # Chandelier Trailing Stop distance
 
 
@@ -58,7 +58,7 @@ def update_chandelier_stop(
 ) -> Tuple[float, str]:
     """
     Two-stage Chandelier Trailing Stop-Loss:
-      Stage 1 (Break-Even): Once profit reaches +be_trigger_r (1.2R), shift SL to entry + fee buffer.
+      Stage 1 (Break-Even): Once profit reaches +be_trigger_r (1.0R), shift SL to entry + fee buffer.
       Stage 2 (Chandelier Trail): Trail SL at (highest_high - chandelier_atr_mult * ATR14), ratchet up only.
     Returns (new_stop_loss, stage_label).
     """

@@ -397,6 +397,9 @@ def score_stock_snapshot(
     if not regime_bullish:
         status = "PAUSED (MACRO)"
         grade = "-"
+    elif rs_vs_nifty <= 0.0:
+        status = "AVOID (Weak RS)"
+        grade = "C"
     elif hard_blocked:
         status = "WATCH" if score >= 50 else "AVOID"
         grade = "B" if status == "WATCH" else "C"

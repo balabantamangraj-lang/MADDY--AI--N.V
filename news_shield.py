@@ -6,6 +6,7 @@ Uses yfinance safely with try/except and Streamlit caching so it never slows dow
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re as _re
 from typing import Any, Dict, List
 
 try:
@@ -24,6 +25,10 @@ CAUTION_KEYWORDS = (
     "lawsuit", "probe", "penalty", "fraud", "ban", "hack", "downgrade",
     "default", "crash", "sebi", "notice", "fine", "investigation", "warning",
     "loss", "slump", "plunge", "layoff", "recall",
+    "fall", "falls", "fell", "down", "slip", "slips", "slipped",
+    "tumble", "tumbles", "drop", "drops", "dropped", "decline", "declines",
+    "sink", "sinks", "slide", "slides", "selloff", "sell-off", "tank", "tanks",
+    "shed", "sheds", "drag", "drags", "weak", "bearish",
 )
 POSITIVE_KEYWORDS = (
     "surge", "rally", "upgrade", "beat", "record", "profit", "growth",
@@ -31,11 +36,24 @@ POSITIVE_KEYWORDS = (
 )
 
 
+def _has_keyword(text: str, keywords: tuple[str, ...]) -> bool:
+    for k in keywords:
+        if _re.search(r"\b" + _re.escape(k) + r"\b", text):
+            return True
+    return False
+
+
 def _classify_headline(title: str) -> str:
-    low = title.lower()
-    if any(k in low for k in CAUTION_KEYWORDS):
+    low = (title or "").lower()
+    # Evaluate main clause before 'despite' / 'amid' first so "Nifty falls despite US rally" -> CAUTION
+    main_clause = low.split(" despite ")[0].split(" amid ")[0]
+    if _has_keyword(main_clause, CAUTION_KEYWORDS):
         return "CAUTION"
-    if any(k in low for k in POSITIVE_KEYWORDS):
+    if _has_keyword(low, CAUTION_KEYWORDS):
+        return "CAUTION"
+    if _has_keyword(main_clause, POSITIVE_KEYWORDS):
+        return "POSITIVE"
+    if _has_keyword(low, POSITIVE_KEYWORDS):
         return "POSITIVE"
     return "NEUTRAL"
 
@@ -146,21 +164,31 @@ def _fetch_rss_headlines(query: str, max_items: int = 8) -> List[Dict[str, str]]
         with urllib.request.urlopen(req, timeout=8) as resp:
             xml_data = resp.read()
         root = ET.fromstring(xml_data)
-        for el in root.findall(".//item")[:max_items]:
+        from email.utils import parsedate_to_datetime
+        now_utc = datetime.now(timezone.utc)
+        for el in root.findall(".//item")[: max_items * 2]:
+            raw_pub = (el.findtext("pubDate") or "").strip()
+            if raw_pub:
+                try:
+                    dt_pub = parsedate_to_datetime(raw_pub)
+                    if dt_pub.tzinfo is None:
+                        dt_pub = dt_pub.replace(tzinfo=timezone.utc)
+                    if (now_utc - dt_pub).days > 10:
+                        continue
+                except Exception:
+                    pass
             raw_title = (el.findtext("title") or "").strip()
             source_el = el.find("source")
             publisher = (source_el.text if source_el is not None and source_el.text else "Market Desk").strip()
-            # Remove trailing " - Publisher" from Google News title for cleaner reading
             clean_title = raw_title
             if publisher and clean_title.endswith(f" - {publisher}"):
                 clean_title = clean_title[: -len(f" - {publisher}")].strip()
             desc = _strip_html(el.findtext("description") or "")
-            # Avoid repeating identical title as summary
             if desc.lower().startswith(clean_title.lower()[:35]):
                 summary = ""
             else:
                 summary = desc[:180] + ("..." if len(desc) > 180 else "")
-            pub_date = (el.findtext("pubDate") or "").strip()[:16]
+            pub_date = raw_pub[:16]
             if clean_title:
                 items.append(
                     {
@@ -168,9 +196,11 @@ def _fetch_rss_headlines(query: str, max_items: int = 8) -> List[Dict[str, str]]
                         "summary": summary,
                         "publisher": publisher,
                         "date": pub_date,
-                        "tag": _classify_headline(clean_title + " " + summary),
+                        "tag": _classify_headline(clean_title),
                     }
                 )
+                if len(items) >= max_items:
+                    break
     except Exception:
         pass
     return items
@@ -178,11 +208,11 @@ def _fetch_rss_headlines(query: str, max_items: int = 8) -> List[Dict[str, str]]
 
 def _fetch_market_news_raw(market_mode: str) -> List[Dict[str, str]]:
     if "Crypto" in market_mode:
-        query = "Bitcoin OR Ethereum OR Crypto market news today"
+        query = "Bitcoin OR Ethereum OR Crypto market news when:7d"
     elif "Commodities" in market_mode:
-        query = "Gold price OR Crude Oil OR S&P 500 market news today"
+        query = "Gold price OR Crude Oil OR S&P 500 market news when:7d"
     else:
-        query = "Nifty 50 OR Sensex OR Indian stock market NSE news today"
+        query = "Nifty 50 OR Sensex OR Indian stock market NSE news when:7d"
     return _fetch_rss_headlines(query, max_items=8)
 
 
@@ -203,7 +233,7 @@ def _fetch_open_positions_news_raw(tickers_tuple: tuple[str, ...], per_stock: in
         if not t:
             continue
         clean_sym = t.replace(".NS", "").replace("-USD", "").replace("=F", "")
-        q = f"{clean_sym} NSE stock share news India" if t.endswith(".NS") else f"{clean_sym} market price news"
+        q = f"{clean_sym} NSE stock share news India when:7d" if t.endswith(".NS") else f"{clean_sym} market price news when:7d"
         items = _fetch_rss_headlines(q, max_items=per_stock)
         for it in items:
             it_copy = dict(it)

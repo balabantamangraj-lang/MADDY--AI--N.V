@@ -15,6 +15,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 import pandas as pd
 
+from risk import RiskConfig, update_chandelier_stop
+from scanner import add_indicators
+
 try:
     import streamlit as st
     _HAS_STREAMLIT = True
@@ -28,6 +31,53 @@ ACTIVITY_REPO_PATH = "activity_log.csv"
 LOCAL_ACTIVITY_PATH = "maddy_activity_log.csv"
 ROUND_TRIP_COST_PCT = 0.0015  # 0.15% brokerage + STT + slippage
 IST = timezone(timedelta(hours=5, minutes=30))
+
+def compute_indian_delivery_bill(
+    entry_price: float,
+    exit_price: float,
+    qty: float,
+    is_nse: bool = True,
+) -> Dict[str, float]:
+    """Single source of truth for realistic Indian Equity Delivery Contract Note charges (Brokerage Rs 0 + Govt taxes + CDSL DP)."""
+    buy_val = float(entry_price) * float(qty)
+    sell_val = float(exit_price) * float(qty)
+    turnover = buy_val + sell_val
+    gross_pnl = (float(exit_price) - float(entry_price)) * float(qty)
+
+    if is_nse:
+        brokerage = 0.0
+        stt = turnover * 0.001           # 0.1% on Buy + 0.1% on Sell
+        stamp_duty = buy_val * 0.00015   # 0.015% on Buy
+        exchange_fee = turnover * 0.0000325
+        sebi_fee = turnover * 0.000001
+        gst = (brokerage + exchange_fee + sebi_fee) * 0.18
+        dp_charge = 15.93 if sell_val > 0 else 0.0  # Standard CDSL DP incl. GST
+    else:
+        brokerage = buy_val * 0.0015
+        stt = 0.0
+        stamp_duty = 0.0
+        exchange_fee = 0.0
+        sebi_fee = 0.0
+        gst = 0.0
+        dp_charge = 0.0
+
+    other_govt = stamp_duty + exchange_fee + sebi_fee + gst
+    total_charges = brokerage + stt + other_govt + dp_charge
+    net_in_hand = gross_pnl - total_charges
+    net_pct = ((net_in_hand / buy_val) * 100.0) if buy_val > 0 else 0.0
+    return {
+        "buy_val": round(buy_val, 2),
+        "sell_val": round(sell_val, 2),
+        "gross_pnl": round(gross_pnl, 2),
+        "brokerage": round(brokerage, 2),
+        "stt": round(stt, 2),
+        "other_govt": round(other_govt, 2),
+        "dp_charge": round(dp_charge, 2),
+        "total_charges": round(total_charges, 2),
+        "net_in_hand": round(net_in_hand, 2),
+        "net_pct": round(net_pct, 2),
+    }
+
 
 
 def _get_secret(key: str) -> str:
@@ -118,13 +168,17 @@ def pull_journal_from_github() -> Tuple[Optional[pd.DataFrame], str]:
 def check_and_apply_gtt_exits(
     journal_df: pd.DataFrame,
     price_data: Dict[str, pd.DataFrame],
+    enable_trailing: bool = True,
 ) -> Tuple[pd.DataFrame, List[dict]]:
     """
-    Real-life Broker GTT (OCO) engine for OPEN paper trades:
+    Real-life Broker GTT (OCO) + Proven +1.0R Breakeven / Chandelier Trailing SL engine for OPEN paper trades:
     - Checks OHLC bars on/after the trade's entry_date.
-    - Same-day bar (bar_day == entry_day): checks Close <= SL or Close >= Target (prevents false trigger on earlier intraday wick).
-    - Next trading days (bar_day > entry_day): checks Low <= SL first (conservative risk rule), then High >= Target,
+    - Same-day bar (bar_day == entry_day): checks Close <= SL or Close >= Target.
+    - Next trading days (bar_day > entry_day): checks Low <= SL first (conservative), then High >= Target,
       with realistic gap-down/gap-up Open fill when price gaps past the GTT trigger.
+    - After each surviving bar, ratchets stop_loss upward via update_chandelier_stop (+1.0R BE + Chandelier Trail).
+    - Uses unified compute_indian_delivery_bill() for exact STT + Stamp + GST + Rs 15.93 CDSL DP charges
+      and records the actual trading bar date (bar_ts) as exit_date.
     Returns (updated_journal_df, list_of_closed_event_dicts).
     """
     if journal_df is None or journal_df.empty:
@@ -138,6 +192,7 @@ def check_and_apply_gtt_exits(
             lambda s: "OPEN" if str(s).upper() == "OPEN" else "CLOSED"
         )
     closed_events: List[dict] = []
+    trail_cfg = RiskConfig()
 
     for idx, row in updated.iterrows():
         if str(row.get("status", "")).upper() != "OPEN":
@@ -161,15 +216,19 @@ def check_and_apply_gtt_exits(
         if sl_p <= 0 or tp_p <= 0 or qty <= 0:
             continue
 
-        # Ensure index is tz-naive DatetimeIndex for clean date comparisons
+        # Ensure index is tz-naive DatetimeIndex and enrich ATR14 for Chandelier trail
         px = df_px.copy()
         try:
             px.index = pd.to_datetime(px.index)
             if getattr(px.index, "tz", None) is not None:
                 px.index = px.index.tz_localize(None)
+            px = add_indicators(px) if "ATR14" not in px.columns else px
         except Exception:
             continue
 
+        init_risk = max(0.01, entry_p - sl_p)
+        highest_high = entry_p
+        trailed_stage = "INITIAL"
         hit_reason = None
         exit_p = None
         exit_dt_str = None
@@ -183,9 +242,9 @@ def check_and_apply_gtt_exits(
             h_val = float(bar["High"]) if pd.notna(bar.get("High")) else float(bar["Close"])
             l_val = float(bar["Low"]) if pd.notna(bar.get("Low")) else float(bar["Close"])
             c_val = float(bar["Close"])
+            atr_val = float(bar["ATR14"]) if pd.notna(bar.get("ATR14")) and float(bar.get("ATR14")) > 0 else (init_risk / 2.0)
 
             if bar_day == entry_day:
-                # Only trigger on entry day if close itself breached SL/Target
                 if c_val <= sl_p:
                     hit_reason = "AUTO SL HIT"
                     exit_p = round(sl_p, 2)
@@ -193,23 +252,43 @@ def check_and_apply_gtt_exits(
                     hit_reason = "AUTO TARGET HIT"
                     exit_p = round(tp_p, 2)
             else:
-                # Subsequent trading days: full GTT High/Low check (SL checked first for safety)
                 if l_val <= sl_p:
-                    hit_reason = "AUTO SL HIT"
+                    hit_reason = "AUTO TRAIL SL HIT" if trailed_stage != "INITIAL" else "AUTO SL HIT"
                     exit_p = round(min(o_val, sl_p) if o_val < sl_p else sl_p, 2)
                 elif h_val >= tp_p:
                     hit_reason = "AUTO TARGET HIT"
                     exit_p = round(max(o_val, tp_p) if o_val > tp_p else tp_p, 2)
 
             if hit_reason is not None:
-                exit_dt_str = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
+                # Record actual bar date (NSE close 15:30 IST) rather than bot run time
+                exit_dt_str = bar_ts.strftime("%Y-%m-%d 15:30")
                 break
 
+            # End-of-bar Trailing SL ratchet (strictly causal: applies to NEXT day's bars)
+            if enable_trailing and bar_day > entry_day:
+                highest_high = max(highest_high, h_val)
+                new_sl, stage = update_chandelier_stop(
+                    entry_price=entry_p,
+                    current_sl=sl_p,
+                    highest_high=highest_high,
+                    atr_now=atr_val,
+                    init_risk=init_risk,
+                    config=trail_cfg,
+                )
+                if new_sl > sl_p:
+                    sl_p = new_sl
+                    trailed_stage = stage
+                    updated.at[idx, "stop_loss"] = round(sl_p, 2)
+
         if hit_reason is not None and exit_p is not None:
-            gross_pnl = (exit_p - entry_p) * qty
-            charges = (entry_p * qty) * ROUND_TRIP_COST_PCT
-            pnl = round(gross_pnl - charges, 2)
-            net_pnl_pct = round((((exit_p - entry_p) / entry_p) * 100.0) - (ROUND_TRIP_COST_PCT * 100.0), 2) if entry_p > 0 else 0.0
+            bill = compute_indian_delivery_bill(
+                entry_price=entry_p,
+                exit_price=exit_p,
+                qty=qty,
+                is_nse=ticker.endswith(".NS"),
+            )
+            pnl = bill["net_in_hand"]
+            net_pnl_pct = bill["net_pct"]
             res_lbl = "WIN" if pnl > 0 else "LOSS"
             orig_setup = str(row.get("setup", "") or "").strip()
             new_setup = f"{orig_setup} · {hit_reason}" if orig_setup else hit_reason
@@ -234,6 +313,7 @@ def check_and_apply_gtt_exits(
                     "qty": qty,
                     "realized_pnl": pnl,
                     "net_pnl_pct": net_pnl_pct,
+                    "total_charges": bill["total_charges"],
                     "result": res_lbl,
                     "reason": hit_reason,
                     "exit_date": exit_dt_str,

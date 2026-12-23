@@ -414,6 +414,8 @@ def run_portfolio_backtest(
     max_atr_pct: float = 4.5,
     allow_fractional: bool = False,
     top_n: int = 5,
+    emergency_stop_pct: float = 0.10,
+    stale_days: int = 20,
 ) -> Dict[str, Any]:
     """
     Run multi-asset portfolio backtest across 3 white-box engine modes:
@@ -439,6 +441,7 @@ def run_portfolio_backtest(
             commission_pct=commission_pct,
             allow_fractional=allow_fractional,
             top_n=top_n,
+            emergency_stop_pct=emergency_stop_pct,
         )
     is_accuracy_mode = "High Accuracy" in mode_str
     is_winrate_mode = "High Win-Rate" in mode_str
@@ -546,6 +549,9 @@ def run_portfolio_backtest(
             elif is_alpha_mode and high >= pos["target"] * 1.6:
                 exit_price = (pos["target"] * 1.6) * (1.0 - slippage_pct)
                 exit_reason = "Extended Target"
+            elif is_alpha_mode and stale_days and bars_held >= stale_days and close < pos["entry"] * 1.01:
+                exit_price = close * (1.0 - slippage_pct)
+                exit_reason = f"Stale Time-Stop ({stale_days}D)"
 
             if exit_price is not None:
                 gross = exit_price * pos["qty"]
@@ -920,7 +926,31 @@ def run_parameter_heatmap(
     max_atr_pct: float = 4.5,
     allow_fractional: bool = False,
 ) -> pd.DataFrame:
-    """Evaluate Net Return % across a grid of SL x TP ATR multipliers."""
+    """Evaluate Net Return % across Top-N x Emergency Stop (Momentum) or SL x TP ATR multipliers (Swing)."""
+    if "Momentum Rotation" in str(strategy_mode):
+        top_n_vals = [3, 5, 7]
+        stop_vals = [0.08, 0.10, 0.12, 0.15]
+        matrix = pd.DataFrame(
+            index=[f"Top {n}" for n in top_n_vals],
+            columns=[f"Stop -{int(es * 100)}%" for es in stop_vals],
+            dtype=float,
+        )
+        for n in top_n_vals:
+            for es in stop_vals:
+                res = run_portfolio_backtest(
+                    stock_data=stock_data,
+                    nifty_df=nifty_df,
+                    initial_capital=initial_capital,
+                    strategy_mode=strategy_mode,
+                    max_atr_pct=max_atr_pct,
+                    allow_fractional=allow_fractional,
+                    top_n=n,
+                    emergency_stop_pct=es,
+                )
+                ret = res["metrics"]["NetReturn%"] if "metrics" in res else 0.0
+                matrix.loc[f"Top {n}", f"Stop -{int(es * 100)}%"] = round(float(ret), 2)
+        return matrix
+
     sl_vals = sl_grid or [1.5, 1.8, 2.0, 2.5]
     tp_vals = tp_grid or [2.0, 2.4, 3.0, 4.0]
 
@@ -960,7 +990,8 @@ def run_walk_forward_validation(
     if chunk < 65:
         return pd.DataFrame()
 
-    candidate_pairs = [(1.5, 2.4), (1.8, 2.4), (2.0, 3.0), (2.0, 4.0)]
+    is_mom = "Momentum Rotation" in str(strategy_mode)
+    candidate_pairs = [(3, 0.08), (3, 0.10), (5, 0.10), (5, 0.12)] if is_mom else [(1.5, 2.4), (1.8, 2.4), (2.0, 3.0), (2.0, 4.0)]
     rows: List[Dict[str, Any]] = []
 
     for split in range(n_splits):
@@ -978,21 +1009,39 @@ def run_walk_forward_validation(
         is_stocks = {t: df.loc[df.index.intersection(is_dates)] for t, df in stock_data.items()}
         oos_stocks = {t: df.loc[df.index.intersection(oos_dates)] for t, df in stock_data.items()}
 
-        best_pair = (1.8, 2.4)
+        best_pair = candidate_pairs[1]
         best_is_ret = -999.0
-        for sl_m, tp_m in candidate_pairs:
-            res_is = run_portfolio_backtest(
-                is_stocks, is_nifty, initial_capital=initial_capital,
-                sl_mult=sl_m, tp_mult=tp_m, strategy_mode=strategy_mode, max_atr_pct=max_atr_pct, allow_fractional=allow_fractional,
-            )
+        for p1, p2 in candidate_pairs:
+            if is_mom:
+                res_is = run_portfolio_backtest(
+                    is_stocks, is_nifty, initial_capital=initial_capital,
+                    strategy_mode=strategy_mode, max_atr_pct=max_atr_pct,
+                    allow_fractional=allow_fractional, top_n=int(p1), emergency_stop_pct=float(p2),
+                )
+            else:
+                res_is = run_portfolio_backtest(
+                    is_stocks, is_nifty, initial_capital=initial_capital,
+                    sl_mult=p1, tp_mult=p2, strategy_mode=strategy_mode,
+                    max_atr_pct=max_atr_pct, allow_fractional=allow_fractional,
+                )
             if "metrics" in res_is and res_is["metrics"]["NetReturn%"] > best_is_ret:
                 best_is_ret = res_is["metrics"]["NetReturn%"]
-                best_pair = (sl_m, tp_m)
+                best_pair = (p1, p2)
 
-        res_oos = run_portfolio_backtest(
-            oos_stocks, oos_nifty, initial_capital=initial_capital,
-            sl_mult=best_pair[0], tp_mult=best_pair[1], strategy_mode=strategy_mode, max_atr_pct=max_atr_pct, allow_fractional=allow_fractional,
-        )
+        if is_mom:
+            res_oos = run_portfolio_backtest(
+                oos_stocks, oos_nifty, initial_capital=initial_capital,
+                strategy_mode=strategy_mode, max_atr_pct=max_atr_pct,
+                allow_fractional=allow_fractional, top_n=int(best_pair[0]), emergency_stop_pct=float(best_pair[1]),
+            )
+            best_label = f"Top {int(best_pair[0])} / -{int(best_pair[1]*100)}% Stop"
+        else:
+            res_oos = run_portfolio_backtest(
+                oos_stocks, oos_nifty, initial_capital=initial_capital,
+                sl_mult=best_pair[0], tp_mult=best_pair[1], strategy_mode=strategy_mode,
+                max_atr_pct=max_atr_pct, allow_fractional=allow_fractional,
+            )
+            best_label = f"SL {best_pair[0]:.1f}x / TP {best_pair[1]:.1f}x"
         oos_m = res_oos.get("metrics", {})
 
         rows.append(
@@ -1000,7 +1049,7 @@ def run_walk_forward_validation(
                 "Fold": f"WFO Fold {split + 1}",
                 "IS_Window": f"{is_dates[0].strftime('%Y-%m-%d')} → {is_dates[-1].strftime('%Y-%m-%d')}",
                 "OOS_Window": f"{oos_dates[0].strftime('%Y-%m-%d')} → {oos_dates[-1].strftime('%Y-%m-%d')}",
-                "Best_SL_TP": f"{best_pair[0]:.1f}x / {best_pair[1]:.1f}x",
+                "Best_Params": best_label,
                 "IS_Return%": round(best_is_ret, 2),
                 "OOS_Return%": oos_m.get("NetReturn%", 0.0),
                 "OOS_WinRate%": oos_m.get("WinRate%", 0.0),
@@ -1113,7 +1162,7 @@ def get_current_top5_allocation(
             }
         )
     return {
-        "mode": f"BULLISH — Hold Top {len(rows)} Leaders (20% Equal Weight)",
+        "mode": f"BULLISH — Hold Top {len(rows)} Leaders ({int(100 / max(1, top_n))}% Equal Weight)",
         "table": pd.DataFrame(rows),
         "shield_active": False,
     }

@@ -1,21 +1,25 @@
 """
-run_daily_alerts.py — Automated Background GTT Monitor & Daily NSE Scanner for Maddy AI.
-Runs via GitHub Actions (100% Free):
-- Market-hours Auto-GTT checks (MADDY_RUN_MODE=gtt_only): Checks OPEN cloud paper trades against latest
-  High/Low, auto-closes if SL or Target is hit, updates paper_trades_journal.csv on GitHub, and sends
-  instant Telegram alerts (silent if no trade triggered).
-- Daily 3:10 PM IST Full Scan (MADDY_RUN_MODE=daily_full): Runs GTT check + full NSE READY signal scan.
+run_daily_alerts.py — Automated Background GTT Monitor, 5-Guard Auto Paper Buy,
+Daily NSE Scanner (with MMI + Earnings Warning), & Sunday Weekly Performance Card.
+
+Runs via GitHub Actions (100% Free) or exact-time webhook trigger (cron-job.org):
+- MADDY_RUN_MODE=gtt_only      : Market-hours Auto-GTT SL/TP + Trailing SL monitor (silent unless triggered).
+- MADDY_RUN_MODE=daily_full    : GTT check + full NSE READY scan + MMI + Earnings Warning + 5-Guard Auto Paper Buy.
+- MADDY_RUN_MODE=weekly_report : Sunday 10:00 AM IST Weekly Portfolio Performance Telegram Card.
 """
 
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
+from typing import Dict, List
+
+import pandas as pd
 
 from alerts import format_signal_message, send_telegram_alert
-from data_feed import BENCHMARK_TICKER, DEFAULT_WATCHLIST, fetch_ohlcv, load_watchlist_data
-import pandas as pd
+from data_feed import BENCHMARK_TICKER, DEFAULT_WATCHLIST, fetch_ohlcv, get_sector, load_watchlist_data, safe_float
 from journal_sync import (
+    IST,
     append_signals_to_github,
     check_and_apply_gtt_exits,
     is_cloud_sync_configured,
@@ -23,9 +27,10 @@ from journal_sync import (
     pull_journal_from_github,
     push_journal_to_github,
 )
-from risk import RiskConfig, calculate_position_size
+from market_intel import compute_market_mood
+from news_shield import get_news_shield
+from risk import RiskConfig, calculate_position_size, compute_portfolio_heat, evaluate_trade_gate
 from scanner import check_nifty_regime, scan_watchlist
-
 
 
 # Official NSE India Market Holidays (auto-skip bot scans on exchange holidays)
@@ -43,7 +48,7 @@ NSE_HOLIDAYS = {
 
 
 def run_background_gtt_check(ist_now: str, preloaded_data: dict | None = None) -> None:
-    """Pull cloud paper journal, check SL/Target GTT triggers, auto-close, sync, and alert on Telegram."""
+    """Pull cloud paper journal, check SL/Target + Trailing SL GTT triggers, auto-close, sync, and alert on Telegram."""
     if not is_cloud_sync_configured():
         print("GTT check skipped: GITHUB_TOKEN or GITHUB_REPO not set.")
         return
@@ -62,25 +67,51 @@ def run_background_gtt_check(ist_now: str, preloaded_data: dict | None = None) -
     for ticker in open_df["ticker"].dropna().unique():
         t_str = str(ticker).strip()
         if t_str and t_str not in price_data:
-            df_t = fetch_ohlcv(t_str, period="1mo")
+            df_t = fetch_ohlcv(t_str, period="3mo")
             if not df_t.empty:
                 price_data[t_str] = df_t
 
-    updated_df, closed_events = check_and_apply_gtt_exits(journal_df, price_data)
-    if not closed_events:
+    orig_sls = open_df.set_index("ticker")["stop_loss"].to_dict()
+    updated_df, closed_events = check_and_apply_gtt_exits(journal_df, price_data, enable_trailing=True)
+
+    # Check if any open position had its trailing SL ratcheted upward
+    new_open = updated_df[updated_df["status"].astype(str).str.upper() == "OPEN"]
+    sl_trailed = []
+    for _, r in new_open.iterrows():
+        t = str(r["ticker"])
+        old_sl = safe_float(orig_sls.get(t, 0.0))
+        new_sl = safe_float(r["stop_loss"])
+        if old_sl > 0 and new_sl > old_sl + 0.01:
+            sl_trailed.append((t, old_sl, new_sl))
+
+    if not closed_events and not sl_trailed:
         print(f"GTT check ({ist_now}): {len(open_df)} open position(s) checked — no SL/Target hit.")
         log_activity("GTT_CHECK", "ALL", f"Checked {len(open_df)} open trade(s) — no SL/Target hit", source="BOT")
         return
 
+    commit_parts = []
+    if closed_events:
+        commit_parts.append(f"Auto-GTT close ({len(closed_events)})")
+    if sl_trailed:
+        commit_parts.append(f"Trailing SL update ({len(sl_trailed)})")
     ok_push, push_msg = push_journal_to_github(
         updated_df,
-        commit_msg=f"Auto-GTT close ({len(closed_events)} trade(s)) at {ist_now}",
+        commit_msg=f"{' + '.join(commit_parts)} at {ist_now}",
     )
     print("GTT Cloud Sync:", ok_push, push_msg)
 
+    for t, old_sl, new_sl in sl_trailed:
+        curr = "₹" if t.endswith(".NS") else "$"
+        send_telegram_alert(
+            f"🛡️ MADDY AI — TRAILING SL RAISED ({ist_now})\n"
+            f"Stock: {t}\n"
+            f"Stop-Loss: {curr}{old_sl:,.2f} -> {curr}{new_sl:,.2f} (Profit Locked!)"
+        )
+        log_activity("TRAILING_SL_UP", t, f"SL raised {curr}{old_sl:,.2f} -> {curr}{new_sl:,.2f}", source="BOT_GTT")
+
     for ev in closed_events:
         curr = "₹" if ev["ticker"].endswith(".NS") else "$"
-        icon = "🎯" if "TARGET" in ev["reason"] else "🛑"
+        icon = "🎯" if "TARGET" in ev["reason"] else ("🛡️" if "TRAIL" in ev["reason"] else "🛑")
         pnl_sign = "+" if ev["realized_pnl"] >= 0 else ""
         net_pct = ev.get("net_pnl_pct", 0.0)
         res_lbl = ev.get("result", "CLOSED")
@@ -88,8 +119,8 @@ def run_background_gtt_check(ist_now: str, preloaded_data: dict | None = None) -
             f"{icon} MADDY AI — {ev['reason']} [{res_lbl}] ({ist_now})\n"
             f"Stock: {ev['ticker']} ({ev['sector']})\n"
             f"Entry: {curr}{ev['entry_price']:,.2f} -> Exit: {curr}{ev['exit_price']:,.2f}\n"
-            f"Qty: {ev['qty']} | Net P&L (after 0.15%): {curr}{pnl_sign}{ev['realized_pnl']:,.2f} ({net_pct:+.2f}%)\n"
-            f"Status: Auto-closed & saved to GitHub Cloud Journal."
+            f"Qty: {ev['qty']} | Net P&L (after exact taxes & DP): {curr}{pnl_sign}{ev['realized_pnl']:,.2f} ({net_pct:+.2f}%)\n"
+            f"Exit Date: {ev.get('exit_date', ist_now)} | Saved to GitHub Cloud."
         )
         ok_tg, info_tg = send_telegram_alert(alert_msg)
         print(f"Sent GTT Telegram alert for {ev['ticker']}:", ok_tg, info_tg)
@@ -101,29 +132,235 @@ def run_background_gtt_check(ist_now: str, preloaded_data: dict | None = None) -
         )
 
 
+def run_weekly_performance_report(ist_now: str, capital: float) -> None:
+    """Send Sunday Weekly Portfolio Performance Card to Telegram."""
+    if not is_cloud_sync_configured():
+        print("Weekly report skipped: GitHub cloud sync not configured.")
+        return
+
+    journal_df, _ = pull_journal_from_github()
+    if journal_df is None or journal_df.empty:
+        send_telegram_alert(f"📊 MADDY AI — WEEKLY REPORT ({ist_now})\nNo paper trades logged yet.")
+        return
+
+    open_df = journal_df[journal_df["status"].astype(str).str.upper() == "OPEN"]
+    closed_df = journal_df[journal_df["status"].astype(str).str.upper() == "CLOSED"]
+
+    realized = safe_float(closed_df["realized_pnl"].sum()) if not closed_df.empty else 0.0
+    wins = int((closed_df["realized_pnl"] > 0).sum()) if not closed_df.empty else 0
+    total_closed = len(closed_df)
+    win_rate = (wins / total_closed * 100.0) if total_closed > 0 else 0.0
+
+    unrealized = 0.0
+    open_pos_dict: Dict[str, dict] = {}
+    pos_lines: List[str] = []
+    for _, r in open_df.iterrows():
+        t = str(r["ticker"]).strip()
+        ep = safe_float(r["entry_price"])
+        sl = safe_float(r["stop_loss"])
+        qty = float(r["qty"])
+        df_t = fetch_ohlcv(t, period="1mo")
+        ltp = safe_float(df_t["Close"].iloc[-1]) if not df_t.empty else ep
+        pnl = (ltp - ep) * qty
+        pct = ((ltp - ep) / ep * 100.0) if ep > 0 else 0.0
+        unrealized += pnl
+        open_pos_dict[t] = {"entry": ep, "stop_loss": sl, "qty": qty, "sector": str(r.get("sector", "")) or get_sector(t)}
+        icon = "🟢" if pnl >= 0 else "🔴"
+        pos_lines.append(f"{icon} {t}: ₹{pnl:+,.0f} ({pct:+.1f}%) | SL ₹{sl:,.0f}")
+
+    total_equity = capital + realized + unrealized
+    net_ret_pct = ((total_equity - capital) / capital * 100.0) if capital > 0 else 0.0
+    heat_pct = compute_portfolio_heat(open_pos_dict, max(1.0, total_equity)) * 100.0
+
+    body = (
+        f"📊 MADDY AI — SUNDAY WEEKLY REPORT ({ist_now})\n"
+        f"Total Equity: ₹{total_equity:,.2f} ({net_ret_pct:+.2f}%)\n"
+        f"Closed P&L ({total_closed} trades, {win_rate:.0f}% Win): ₹{realized:+,.2f}\n"
+        f"Open P&L ({len(open_df)} open): ₹{unrealized:+,.2f}\n"
+        f"Portfolio Heat: {heat_pct:.2f}% / 5.00%\n"
+    )
+    if pos_lines:
+        body += "\nOpen Positions:\n" + "\n".join(pos_lines)
+    send_telegram_alert(body)
+    log_activity("WEEKLY_REPORT", "PORTFOLIO", f"Equity ₹{total_equity:,.0f} ({net_ret_pct:+.2f}%) | Heat {heat_pct:.2f}%", source="BOT")
+
+
+def _try_auto_paper_buys(
+    ready_df: pd.DataFrame,
+    stock_data: Dict[str, pd.DataFrame],
+    capital: float,
+    mmi_score: float,
+    earnings_map: Dict[str, bool],
+    ist_now: str,
+) -> List[dict]:
+    """
+    5-Guard Auto Paper Buy Engine:
+      Guard 1: Nifty Regime BULLISH (already verified before calling)
+      Guard 2: MMI < 80 (Not Extreme Greed)
+      Guard 3: No Earnings Warning within 10 days
+      Guard 4: Institutional Risk Gate (5% Heat, 30% Sector, 0.80 Correlation, Duplicate, Kill-Switch)
+      Guard 5: Sufficient Free Cash for position cost
+    """
+    if not is_cloud_sync_configured() or ready_df.empty:
+        return []
+    if mmi_score >= 80.0:
+        print(f"Auto Paper Buy paused: MMI {mmi_score:.1f} >= 80 (Extreme Greed guard).")
+        log_activity("AUTO_BUY_SKIP", "MMI", f"Blocked by MMI {mmi_score:.1f} >= 80", source="BOT")
+        return []
+
+    journal_df, _ = pull_journal_from_github()
+    if journal_df is None:
+        journal_df = pd.DataFrame(
+            columns=[
+                "id", "ticker", "sector", "setup", "entry_date", "entry_price",
+                "stop_loss", "target", "qty", "status", "exit_date", "exit_price",
+                "realized_pnl", "net_pnl_pct", "result",
+            ]
+        )
+
+    open_df = journal_df[journal_df["status"].astype(str).str.upper() == "OPEN"] if not journal_df.empty else pd.DataFrame()
+    closed_df = journal_df[journal_df["status"].astype(str).str.upper() == "CLOSED"] if not journal_df.empty else pd.DataFrame()
+    latest_prices = {t: safe_float(df["Close"].iloc[-1]) for t, df in stock_data.items() if not df.empty}
+    close_mat = {t: df["Close"] for t, df in stock_data.items() if not df.empty and "Close" in df.columns}
+    returns_df = pd.DataFrame(close_mat).pct_change() if close_mat else pd.DataFrame()
+
+    open_pos: Dict[str, dict] = {}
+    invested_cost = 0.0
+    unrealized = 0.0
+    for _, pr in open_df.iterrows():
+        pt = str(pr["ticker"]).strip()
+        pe = safe_float(pr["entry_price"])
+        pq = float(pr["qty"])
+        ltp = latest_prices.get(pt, pe)
+        invested_cost += pe * pq
+        unrealized += (ltp - pe) * pq
+        open_pos[pt] = {
+            "entry": pe,
+            "stop_loss": safe_float(pr["stop_loss"]),
+            "qty": pq,
+            "sector": str(pr.get("sector", "")) or get_sector(pt),
+        }
+
+    realized = safe_float(closed_df["realized_pnl"].sum()) if not closed_df.empty else 0.0
+    live_equity = max(1.0, capital + realized + unrealized)
+    live_peak = max(capital, live_equity)
+    free_cash = capital + realized - invested_cost
+
+    risk_cfg = RiskConfig()
+    next_id = int(pd.to_numeric(journal_df["id"], errors="coerce").max()) + 1 if (not journal_df.empty and "id" in journal_df.columns and pd.to_numeric(journal_df["id"], errors="coerce").notna().any()) else 1
+    ist_ts_str = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
+
+    bought: List[dict] = []
+    new_rows = []
+    for _, row in ready_df.iterrows():
+        ticker = str(row["Ticker"]).strip()
+        if earnings_map.get(ticker, False):
+            print(f"Auto Paper Buy skipped {ticker}: Earnings Warning active.")
+            continue
+
+        entry_p = round(float(row["Entry"]), 2)
+        sl_p = round(float(row["StopLoss"]), 2)
+        tp_p = round(float(row["Target"]), 2)
+
+        approved, qty, reason = evaluate_trade_gate(
+            ticker=ticker,
+            entry_price=entry_p,
+            stop_loss=sl_p,
+            equity=live_equity,
+            peak_equity=live_peak,
+            open_positions=open_pos,
+            returns_df=returns_df,
+            current_prices=latest_prices,
+            config=risk_cfg,
+            allow_fractional=False,
+        )
+        if not approved or qty <= 0:
+            print(f"Auto Paper Buy blocked {ticker}: {reason}")
+            continue
+
+        cost = entry_p * qty
+        if cost > free_cash:
+            qty = int(free_cash // entry_p)
+            cost = entry_p * qty
+        if qty <= 0:
+            print(f"Auto Paper Buy skipped {ticker}: Insufficient free cash (₹{free_cash:,.0f}).")
+            continue
+
+        free_cash -= cost
+        open_pos[ticker] = {"entry": entry_p, "stop_loss": sl_p, "qty": float(qty), "sector": str(row["Sector"])}
+        new_row = {
+            "id": next_id,
+            "ticker": ticker,
+            "sector": str(row["Sector"]),
+            "setup": str(row["Setup"]),
+            "entry_date": ist_ts_str,
+            "entry_price": entry_p,
+            "stop_loss": sl_p,
+            "target": tp_p,
+            "qty": float(qty),
+            "status": "OPEN",
+            "exit_date": "",
+            "exit_price": "",
+            "realized_pnl": 0.0,
+            "net_pnl_pct": 0.0,
+            "result": "OPEN",
+        }
+        next_id += 1
+        new_rows.append(new_row)
+        bought.append(new_row)
+
+    if new_rows:
+        updated_df = pd.concat([pd.DataFrame(new_rows), journal_df], ignore_index=True)
+        ok_push, push_msg = push_journal_to_github(
+            updated_df,
+            commit_msg=f"5-Guard Auto Paper Buy ({len(new_rows)} trade(s)) at {ist_now}",
+        )
+        print("Auto Paper Buy Cloud Sync:", ok_push, push_msg)
+        for b in bought:
+            send_telegram_alert(
+                f"🤖 MADDY AI — 5-GUARD AUTO PAPER BUY ({ist_now})\n"
+                f"Stock: {b['ticker']} ({b['sector']})\n"
+                f"Qty: {int(b['qty'])} @ ₹{b['entry_price']:,.2f} | SL: ₹{b['stop_loss']:,.2f} | TP: ₹{b['target']:,.2f}\n"
+                f"Guards: Regime BULLISH · MMI {mmi_score:.0f} < 80 · No Earnings · Risk Gate PASS"
+            )
+            log_activity(
+                "AUTO_PAPER_BUY",
+                b["ticker"],
+                f"Qty {int(b['qty'])} @ ₹{b['entry_price']:,.2f} | SL ₹{b['stop_loss']:,.2f} | TP ₹{b['target']:,.2f}",
+                source="BOT_AUTO_BUY",
+            )
+    return bought
+
+
 def main() -> None:
     run_mode = os.environ.get("MADDY_RUN_MODE", "daily_full").strip().lower()
     capital = float(os.environ.get("MADDY_CAPITAL", "100000"))
     sl_mult = float(os.environ.get("MADDY_SL_MULT", "2.0"))
     tp_mult = float(os.environ.get("MADDY_TP_MULT", "3.5"))
+    auto_paper_buy = os.environ.get("MADDY_AUTO_PAPER_BUY", "true").strip().lower() in ("1", "true", "yes", "on")
 
-    ist_dt = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    ist_dt = datetime.now(IST)
     ist_now = ist_dt.strftime("%d %b %Y, %I:%M %p IST")
+
+    # Mode 0: Sunday Weekly Performance Report
+    if run_mode == "weekly_report":
+        run_weekly_performance_report(ist_now, capital)
+        return
+
     if ist_dt.strftime("%Y-%m-%d") in NSE_HOLIDAYS and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
         print(f"NSE Holiday ({ist_dt.strftime('%Y-%m-%d')}) — auto-skipping scheduled scan.")
         log_activity("NSE_HOLIDAY_SKIP", "NSE", f"Skipped scheduled run on NSE holiday ({ist_now})", source="BOT")
         return
 
-    # Mode 1: Fast silent background GTT monitor (only alerts if SL/Target hits)
+    # Mode 1: Fast silent background GTT monitor (only alerts if SL/Target hits or SL trails)
     if run_mode == "gtt_only":
         run_background_gtt_check(ist_now)
         return
 
-    # Mode 2: Full Daily NSE Scan + GTT monitor (3:10 PM IST or manual run)
+    # Mode 2: Full Daily NSE Scan + GTT monitor + 5-Guard Auto Paper Buy (3:10 PM IST)
     nifty_df = fetch_ohlcv(BENCHMARK_TICKER, period="1y")
     stock_data = load_watchlist_data(DEFAULT_WATCHLIST, period="1y")
 
-    # Run GTT Auto-Close check first using freshly downloaded prices
     run_background_gtt_check(ist_now, preloaded_data=stock_data)
 
     if nifty_df.empty or not stock_data:
@@ -131,6 +368,10 @@ def main() -> None:
         return
 
     regime = check_nifty_regime(nifty_df)
+    mood = compute_market_mood(stock_data, nifty_df, is_nse=True)
+    mmi_score = safe_float(mood.get("score", 50.0), default=50.0)
+    mmi_zone = str(mood.get("zone", "Neutral"))
+
     scan_df = scan_watchlist(
         stock_data=stock_data,
         sl_mult=sl_mult,
@@ -141,7 +382,8 @@ def main() -> None:
 
     header = (
         f"MADDY AI — DAILY NSE SCAN ({ist_now})\n"
-        f"Nifty 50 Regime: {regime['label']} (Close: {regime['close']:,.2f})"
+        f"Nifty 50: {regime['label']} (Close: {regime['close']:,.2f})\n"
+        f"Market Mood (MMI): {mmi_score:.0f}/100 ({mmi_zone})"
     )
 
     if not regime["is_bullish"]:
@@ -156,22 +398,34 @@ def main() -> None:
         msg = f"{header}\nNo READY signals (Score >= 75) today.\nTop Watchlist:\n{watch_lines}"
         ok, info = send_telegram_alert(msg)
         print("Sent no-signal summary:", ok, info)
-        log_activity("DAILY_SCAN", "NIFTY50", f"Regime {regime['label']} | 0 READY signals", source="BOT")
+        log_activity("DAILY_SCAN", "NIFTY50", f"Regime {regime['label']} | MMI {mmi_score:.0f} | 0 READY", source="BOT")
         return
 
     risk_cfg = RiskConfig()
-    today_str = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+    today_str = ist_dt.strftime("%Y-%m-%d")
     sig_rows = []
+    earnings_map: Dict[str, bool] = {}
+
     send_telegram_alert(f"{header}\n{len(ready_df)} READY Signal(s) detected:")
     for _, row in ready_df.iterrows():
+        ticker = str(row["Ticker"])
         qty = calculate_position_size(capital, float(row["Entry"]), float(row["StopLoss"]), risk_cfg)
         alert_text = format_signal_message(row.to_dict(), qty)
+        try:
+            ns = get_news_shield(ticker)
+            has_earn = bool(ns.get("earnings_warning", False))
+            earnings_map[ticker] = has_earn
+            if has_earn:
+                alert_text += f"\n⚠️ EARNINGS WARNING: Results on {ns.get('next_earnings_date', 'soon')} — avoid fresh entry!"
+        except Exception:
+            earnings_map[ticker] = False
+
         ok, info = send_telegram_alert(alert_text)
-        print(f"Sent alert for {row['Ticker']}:", ok, info)
+        print(f"Sent alert for {ticker}:", ok, info)
         sig_rows.append(
             {
                 "Date": today_str,
-                "Ticker": row["Ticker"],
+                "Ticker": ticker,
                 "Sector": row["Sector"],
                 "Setup": row["Setup"],
                 "Score": row["Score"],
@@ -181,11 +435,22 @@ def main() -> None:
                 "Status": "OPEN",
             }
         )
+
+    if auto_paper_buy:
+        _try_auto_paper_buys(
+            ready_df=ready_df,
+            stock_data=stock_data,
+            capital=capital,
+            mmi_score=mmi_score,
+            earnings_map=earnings_map,
+            ist_now=ist_now,
+        )
+
     if sig_rows:
         log_activity(
             "DAILY_SCAN",
             ",".join(r["Ticker"] for r in sig_rows[:5]),
-            f"Regime {regime['label']} | {len(sig_rows)} READY signal(s)",
+            f"Regime {regime['label']} | MMI {mmi_score:.0f} | {len(sig_rows)} READY signal(s)",
             source="BOT",
         )
     if sig_rows and is_cloud_sync_configured():
