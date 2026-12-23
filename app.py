@@ -1888,10 +1888,12 @@ with tab5:
                 if str(r['sector']) in _weak_sectors_set
                 else ''
             )
+            _is_mom = "momentum" in str(r.get("setup", "")).lower()
+            _strat_badge = '<span style="background:rgba(168,85,247,0.22);border:1px solid #A855F7;color:#E9D5FF;font-size:10px;padding:1px 6px;border-radius:99px;margin-left:6px;">🟣 Momentum</span>' if _is_mom else '<span style="background:rgba(59,130,246,0.18);border:1px solid #3B82F6;color:#BFDBFE;font-size:10px;padding:1px 6px;border-radius:99px;margin-left:6px;">🔵 Balanced</span>'
             _card_html = (
                 f'<div style="background:linear-gradient(145deg, rgba(23, 37, 68, 0.62) 0%, rgba(10, 17, 34, 0.84) 100%);border:1px solid rgba(59, 130, 246, 0.34);border-left:4px solid {acc_col};border-radius:14px;padding:12px 14px;margin-bottom:6px;box-shadow:0 8px 22px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.14);backdrop-filter:blur(14px);color:#E6EDF7;font-family:Inter,sans-serif;">'
                 f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">'
-                f'<div><span style="font-size:15px;font-weight:800;color:#FFFFFF;letter-spacing:0.2px;">{_t_sym}</span>'
+                f'<div><span style="font-size:15px;font-weight:800;color:#FFFFFF;letter-spacing:0.2px;">{_t_sym}</span>{_strat_badge}'
                 f'<span style="font-size:11px;color:#93C5FD;margin-left:6px;">{r["sector"]} · Qty {qty_v}</span>{_weak_badge}</div>'
                 f'<div style="font-size:12px;font-weight:700;color:{acc_col};background:{acc_col}22;border:1px solid {acc_col}55;padding:3px 10px;border-radius:999px;">{_pnl_sign}{curr}{abs(u_pnl):,.2f} ({u_pct:+.2f}%)</div>'
                 f'</div>'

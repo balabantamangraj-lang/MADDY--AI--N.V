@@ -5,7 +5,8 @@ Daily NSE Scanner (with MMI + Earnings Warning), & Sunday Weekly Performance Car
 Runs via GitHub Actions (100% Free) or exact-time webhook trigger (cron-job.org):
 - MADDY_RUN_MODE=gtt_only      : Market-hours Auto-GTT SL/TP + Trailing SL monitor (silent unless triggered).
 - MADDY_RUN_MODE=daily_full    : GTT check + full NSE READY scan + MMI + Earnings Warning + 5-Guard Auto Paper Buy.
-- MADDY_RUN_MODE=weekly_report : Sunday 10:00 AM IST Weekly Portfolio Performance Telegram Card.
+- MADDY_RUN_MODE=weekly_report     : Sunday 10:00 AM IST Weekly Portfolio Performance Telegram Card.
+- MADDY_RUN_MODE=monthly_rebalance : 1st-of-month 09:15 AM IST Top-5 Momentum Rotation Rebalance Alert.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import Dict, List
 import pandas as pd
 
 from alerts import format_signal_message, send_telegram_alert
+from backtest import get_current_top5_allocation
 from data_feed import BENCHMARK_TICKER, DEFAULT_WATCHLIST, fetch_ohlcv, get_sector, load_watchlist_data, safe_float
 from journal_sync import (
     IST,
@@ -292,7 +294,7 @@ def _try_auto_paper_buys(
             "id": next_id,
             "ticker": ticker,
             "sector": str(row["Sector"]),
-            "setup": str(row["Setup"]),
+            "setup": (str(row["Setup"]) if str(row["Setup"]).startswith(("Balanced", "Momentum")) else f"Balanced · {row['Setup']}"),
             "entry_date": ist_ts_str,
             "entry_price": entry_p,
             "stop_loss": sl_p,
@@ -332,6 +334,53 @@ def _try_auto_paper_buys(
     return bought
 
 
+
+
+def run_monthly_rebalance_alert(ist_now: str, capital: float) -> None:
+    """Send 1st-of-month Top-5 Momentum Rotation Rebalance Card to Telegram."""
+    nifty_df = fetch_ohlcv(BENCHMARK_TICKER, period="15mo")
+    stock_data = load_watchlist_data(DEFAULT_WATCHLIST, period="15mo")
+    if nifty_df.empty or not stock_data:
+        send_telegram_alert(f"MADDY AI — MONTHLY REBALANCE ({ist_now})\nCould not fetch NSE data today.")
+        return
+
+    plan = get_current_top5_allocation(
+        stock_data=stock_data,
+        nifty_df=nifty_df,
+        capital=capital,
+        allow_fractional=False,
+        top_n=5,
+        emergency_stop_pct=0.10,
+    )
+    tbl = plan.get("table", pd.DataFrame())
+    mode_lbl = str(plan.get("mode", "NO DATA"))
+
+    lines = [
+        f"🟣 MADDY AI — TOP-5 MOMENTUM REBALANCE ({ist_now})",
+        f"Status: {mode_lbl}",
+        f"Reference Capital: ₹{capital:,.0f} (Equal Weight)",
+    ]
+    if plan.get("shield_active"):
+        lines.append("⚠️ Bear Shield active — hold cash / gold shield until Nifty > EMA50.")
+    if tbl is not None and not tbl.empty:
+        lines.append("")
+        for _, r in tbl.iterrows():
+            lines.append(
+                f"{int(r['Rank'])}. {r['Ticker']} ({r['Sector']}) — ₹{float(r['Price']):,.2f} | "
+                f"Weight {r['Weight%']} (₹{float(r['Alloc']):,.0f}, Qty {int(r['Qty'])}) | "
+                f"CrashStop ₹{float(r['CrashStop(-10%)']):,.2f} | Score {r['MomScore']}"
+            )
+    else:
+        lines.append("No qualifying momentum leaders above EMA50 right now.")
+
+    lines.append("")
+    lines.append("Note: Daily Balanced (Fixed TP) scan continues separately at 3:10 PM IST.")
+    msg = "\n".join(lines)
+    ok, info = send_telegram_alert(msg)
+    print("Sent monthly rebalance alert:", ok, info)
+    log_activity("MONTHLY_REBALANCE", "TOP5_MOM", f"{mode_lbl} | {len(tbl) if tbl is not None else 0} pick(s)", source="BOT")
+
+
 def main() -> None:
     run_mode = os.environ.get("MADDY_RUN_MODE", "daily_full").strip().lower()
     capital = float(os.environ.get("MADDY_CAPITAL", "100000"))
@@ -342,9 +391,14 @@ def main() -> None:
     ist_dt = datetime.now(IST)
     ist_now = ist_dt.strftime("%d %b %Y, %I:%M %p IST")
 
-    # Mode 0: Sunday Weekly Performance Report
+    # Mode 0a: Sunday Weekly Performance Report
     if run_mode == "weekly_report":
         run_weekly_performance_report(ist_now, capital)
+        return
+
+    # Mode 0b: 1st-of-month Top-5 Momentum Rotation Rebalance Alert
+    if run_mode == "monthly_rebalance":
+        run_monthly_rebalance_alert(ist_now, capital)
         return
 
     if ist_dt.strftime("%Y-%m-%d") in NSE_HOLIDAYS and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
