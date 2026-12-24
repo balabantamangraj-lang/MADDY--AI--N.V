@@ -454,7 +454,7 @@ st.markdown(
         box-shadow: 0 8px 24px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.14);
       }
       div[data-testid="stMetricLabel"] { color: #94A3B8 !important; font-weight: 600 !important; }
-      div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-weight: 700 !important; }
+      div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-weight: 700 !important; font-size: clamp(1.05rem, 4.2vw, 1.55rem) !important; } div[data-testid="stMetricValue"] > div { overflow: visible !important; text-overflow: clip !important; }
 
       /* Frosted Glass Bordered Containers & Expanders */
       div[data-testid="stVerticalBlockBorderWrapper"] {
@@ -774,18 +774,33 @@ with _hdr_c2:
             st.warning(f"Bearish Regime · MMI {mood.get('score', 50)}/100 — Cash Safe")
 with _hdr_c3:
     with st.popover("⚙️", use_container_width=True):
-        st.markdown("**⚙️ Quick Settings**")
+        st.markdown("**⚙️ Maddy AI Settings**")
+        if _admin_pin_secret:
+            _pop_pin = st.text_input(
+                "🔒 Admin PIN",
+                type="password",
+                value=st.session_state.get("admin_pin_input", ""),
+                key="hdr_admin_pin_input",
+                placeholder="Enter PIN to unlock trades",
+            )
+            if _pop_pin and _pop_pin != st.session_state.get("admin_pin_input", ""):
+                st.session_state["admin_pin_input"] = _pop_pin
+                st.rerun()
+            if is_admin:
+                st.success("🔓 Admin Unlocked")
+            else:
+                st.caption("👀 View-Only Mode")
         st.markdown(
             f"- **Market:** `{market_mode}`\n"
-            f"- **Capital:** `₹{capital:,.0f}`\n"
+            f"- **Capital:** `{curr}{capital:,.0f}`\n"
             f"- **Risk / Trade:** `{risk_per_trade_pct:.2f}%`\n"
             f"- **Strategy:** `{strategy_mode.split(' (')[0]}`\n"
-            f"- **Mode:** `{'Admin Unlocked' if is_admin else 'View-Only'}`"
+            f"- **Backtest Window:** `{period.upper()}`"
         )
         if st.button("🔄 Refresh Live Data", key="hdr_refresh_btn", use_container_width=True):
             st.cache_data.clear()
             st.rerun()
-        st.caption("Capital/PIN/Sliders change karne ke liye top-left `>>` sidebar kholein.")
+        st.caption("Advanced watchlist / SL-TP sliders: top-left `>>` menu.")
 
 # ============================================================================
 # 5-Tab Dashboard Layout
@@ -1107,7 +1122,7 @@ with tab2:
     if st.session_state.get("chart_symbol_select") not in _avail_syms and _avail_syms:
         st.session_state["chart_symbol_select"] = _avail_syms[0]
     selected_ticker = c_sel.selectbox("Select Symbol", options=_avail_syms, key="chart_symbol_select")
-    range_choice = c_rng.selectbox("Range", options=["1M (22D)", "3M (65D)", "6M (130D)", "1Y (252D)"], index=1)
+    range_choice = c_rng.selectbox("Range", options=["1M (22D)", "3M (65D)", "6M (130D)", "1Y (252D)"], index=3)
     bars_map = {"1M (22D)": 22, "3M (65D)": 65, "6M (130D)": 130, "1Y (252D)": 252}
     bars_to_show = bars_map[range_choice]
 
