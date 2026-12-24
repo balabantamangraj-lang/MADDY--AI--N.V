@@ -251,7 +251,7 @@ def _download_raw(ticker: str, period: str = "2y", interval: str = "1d") -> pd.D
 
 
 if _HAS_STREAMLIT:
-    @st.cache_data(ttl=900, show_spinner=False)
+    @st.cache_data(ttl=1800, show_spinner=False)
     def fetch_ohlcv(ticker: str, period: str = "2y", interval: str = "1d") -> pd.DataFrame:
         return _download_raw(ticker, period=period, interval=interval)
 else:
@@ -306,7 +306,7 @@ def _batch_download_raw(
 
 
 if _HAS_STREAMLIT:
-    @st.cache_data(ttl=900, show_spinner=False)
+    @st.cache_data(ttl=1800, show_spinner=False)
     def _batch_download_cached(
         tickers_tuple: tuple[str, ...],
         period: str = "2y",

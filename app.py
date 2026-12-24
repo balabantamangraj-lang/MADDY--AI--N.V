@@ -269,6 +269,15 @@ def style_tradingview(fig: go.Figure, height: int = 440, right_axis: bool = True
 
 
 
+def _fmt_dmy(val) -> str:
+    """Display YYYY-MM-DD [HH:MM] dates as DD/MM/YYYY [HH:MM]."""
+    txt = str(val or "").strip()
+    if not txt or txt.lower() in ("nan", "nat", "none"):
+        return ""
+    import re as _re_dt
+    return _re_dt.sub(r"\b(\d{4})[-/](\d{2})[-/](\d{2})\b", r"\3/\2/\1", txt)
+
+
 def add_paper_trade(
     ticker: str,
     sector: str,
@@ -390,7 +399,6 @@ st.markdown(
       section[data-testid="stSidebar"] {
         background: linear-gradient(180deg, rgba(11, 20, 38, 0.94) 0%, rgba(6, 11, 22, 0.98) 100%) !important;
         border-right: 1px solid rgba(59, 130, 246, 0.25) !important;
-        backdrop-filter: blur(18px);
       }
       .block-container { padding-top: 2.75rem !important; padding-bottom: 2.2rem !important; }
 
@@ -401,7 +409,6 @@ st.markdown(
         border-radius: 14px !important;
         padding: 12px 15px !important;
         box-shadow: 0 8px 24px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.14);
-        backdrop-filter: blur(14px);
       }
       div[data-testid="stMetricLabel"] { color: #94A3B8 !important; font-weight: 600 !important; }
       div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-weight: 700 !important; }
@@ -412,13 +419,11 @@ st.markdown(
         border: 1px solid rgba(59, 130, 246, 0.26) !important;
         border-radius: 14px !important;
         box-shadow: 0 6px 20px rgba(2, 6, 23, 0.38), inset 0 1px 0 rgba(147, 197, 253, 0.10);
-        backdrop-filter: blur(12px);
       }
       details[data-testid="stExpander"] {
         background: rgba(15, 26, 48, 0.58) !important;
         border: 1px solid rgba(59, 130, 246, 0.26) !important;
         border-radius: 12px !important;
-        backdrop-filter: blur(12px);
       }
 
       /* Sleek Royal Sapphire Glass Buttons */
@@ -613,7 +618,7 @@ risk_cfg = RiskConfig(
 )
 
 # Run backtest once per parameter set so Tab 2, Tab 3, Tab 4 share grounded results
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def _cached_run_backtest(
     _cache_key: tuple,
     _stock_data: Dict[str, pd.DataFrame],
@@ -680,6 +685,58 @@ bt_results = _cached_run_backtest(
 )
 
 # ============================================================================
+# v2.1 Mobile Glass Top Action Bar (🔔 Notifications + ⚙️ Quick Settings)
+# ============================================================================
+_hdr_c1, _hdr_c2, _hdr_c3 = st.columns([5, 1, 1], vertical_alignment="center")
+with _hdr_c1:
+    _hdr_col = "#10B981" if regime.get("is_bullish") else "#F43F5E"
+    _hdr_txt = "Dual Setup · BULLISH" if regime.get("is_bullish") else "Cash Safe · BEARISH"
+    st.markdown(
+        f'<div style="display:flex;align-items:center;gap:8px;padding:4px 0;">'
+        f'<span style="font-size:18px;font-weight:800;color:#FFFFFF;letter-spacing:-0.3px;">Maddy <span style="color:#60A5FA;">AI</span></span>'
+        f'<span style="font-size:11px;font-weight:700;color:{_hdr_col};background:{_hdr_col}1f;border:1px solid {_hdr_col}66;padding:2px 9px;border-radius:999px;">● {_hdr_txt}</span>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+with _hdr_c2:
+    with st.popover("🔔", use_container_width=True):
+        st.markdown("**🔔 Notifications & Schedules**")
+        _nt_df = load_paper_trades()
+        if _nt_df is not None and not _nt_df.empty:
+            _recent_closed = _nt_df[_nt_df["status"].astype(str).str.upper() == "CLOSED"].head(3)
+            if not _recent_closed.empty:
+                st.caption("Recent Auto-GTT / Closed Trades")
+                for _, _nr in _recent_closed.iterrows():
+                    _npnl = float(_nr.get("realized_pnl", 0.0) or 0.0)
+                    _nicon = "🟢" if _npnl >= 0 else "🔴"
+                    st.markdown(f"{_nicon} **{_nr['ticker']}** — ₹{_npnl:+,.2f} ({_nr.get('result', 'CLOSED')})")
+        st.divider()
+        st.caption("IST Auto-Pilot Schedules")
+        st.markdown(
+            "- **Daily Balanced Scan:** 3:10 PM IST (Mon–Fri)\n"
+            "- **Top-5 Momentum Rebalance:** 1st · 9:15 AM IST\n"
+            "- **Weekly Report Card:** Sunday · 10:00 AM IST"
+        )
+        if regime.get("is_bullish"):
+            st.success(f"MMI {mood.get('score', 50)}/100 ({mood.get('zone', 'Neutral')})")
+        else:
+            st.warning(f"Bearish Regime · MMI {mood.get('score', 50)}/100 — Cash Safe")
+with _hdr_c3:
+    with st.popover("⚙️", use_container_width=True):
+        st.markdown("**⚙️ Quick Settings**")
+        st.markdown(
+            f"- **Market:** `{market_mode}`\n"
+            f"- **Capital:** `₹{capital:,.0f}`\n"
+            f"- **Risk / Trade:** `{risk_per_trade_pct:.2f}%`\n"
+            f"- **Strategy:** `{strategy_mode.split(' (')[0]}`\n"
+            f"- **Mode:** `{'Admin Unlocked' if is_admin else 'View-Only'}`"
+        )
+        if st.button("🔄 Refresh Live Data", key="hdr_refresh_btn", use_container_width=True):
+            st.cache_data.clear()
+            st.rerun()
+        st.caption("Capital/PIN/Sliders change karne ke liye top-left `>>` sidebar kholein.")
+
+# ============================================================================
 # 5-Tab Dashboard Layout
 # ============================================================================
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(
@@ -744,7 +801,7 @@ with tab1:
     with m_col1:
         st.markdown(
             f"""
-            <div style="background:linear-gradient(135deg, rgba(29, 78, 216, 0.24) 0%, rgba(15, 26, 52, 0.78) 55%, rgba(9, 15, 30, 0.90) 100%);border:1px solid rgba(59, 130, 246, 0.38);border-radius:18px;padding:16px 18px;box-shadow:0 12px 32px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(147, 197, 253, 0.22);backdrop-filter:blur(16px);color:#E6EDF7;font-family:Inter,sans-serif;">
+            <div style="background:linear-gradient(135deg, rgba(29, 78, 216, 0.24) 0%, rgba(15, 26, 52, 0.78) 55%, rgba(9, 15, 30, 0.90) 100%);border:1px solid rgba(59, 130, 246, 0.38);border-radius:18px;padding:16px 18px;box-shadow:0 12px 32px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(147, 197, 253, 0.22);color:#E6EDF7;font-family:Inter,sans-serif;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                 <div style="flex:1;min-width:140px;">
                   <div style="font-size:12px;font-weight:600;color:#93C5FD;letter-spacing:0.4px;text-transform:uppercase;">Total Equity</div>
@@ -1892,7 +1949,7 @@ with tab5:
             _is_mom = "momentum" in str(r.get("setup", "")).lower()
             _strat_badge = '<span style="background:rgba(168,85,247,0.22);border:1px solid #A855F7;color:#E9D5FF;font-size:10px;padding:1px 6px;border-radius:99px;margin-left:6px;">🟣 Momentum</span>' if _is_mom else '<span style="background:rgba(59,130,246,0.18);border:1px solid #3B82F6;color:#BFDBFE;font-size:10px;padding:1px 6px;border-radius:99px;margin-left:6px;">🔵 Balanced</span>'
             _card_html = (
-                f'<div style="background:linear-gradient(145deg, rgba(23, 37, 68, 0.62) 0%, rgba(10, 17, 34, 0.84) 100%);border:1px solid rgba(59, 130, 246, 0.34);border-left:4px solid {acc_col};border-radius:14px;padding:12px 14px;margin-bottom:6px;box-shadow:0 8px 22px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.14);backdrop-filter:blur(14px);color:#E6EDF7;font-family:Inter,sans-serif;">'
+                f'<div style="background:linear-gradient(145deg, rgba(23, 37, 68, 0.62) 0%, rgba(10, 17, 34, 0.84) 100%);border:1px solid rgba(59, 130, 246, 0.34);border-left:4px solid {acc_col};border-radius:14px;padding:12px 14px;margin-bottom:6px;box-shadow:0 8px 22px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.14);color:#E6EDF7;font-family:Inter,sans-serif;">'
                 f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">'
                 f'<div><span style="font-size:15px;font-weight:800;color:#FFFFFF;letter-spacing:0.2px;">{_t_sym}</span>{_strat_badge}'
                 f'<span style="font-size:11px;color:#93C5FD;margin-left:6px;">{r["sector"]} · Qty {qty_v}</span>{_weak_badge}</div>'
@@ -1947,7 +2004,7 @@ with tab5:
                       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
                         <div>
                           <span style="font-size:14px;font-weight:700;color:#ffffff;">{_t_c}</span>
-                          <span style="font-size:11px;color:#9598a1;margin-left:6px;">Qty {cr.get('qty')} · {cr.get('exit_date','')}</span>
+                          <span style="font-size:11px;color:#9598a1;margin-left:6px;">Qty {cr.get('qty')} · {_fmt_dmy(cr.get('exit_date',''))}</span>
                         </div>
                         <span style="font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:{_b_col}22;color:{_b_col};border:1px solid {_b_col}66;">{_b_res} · {_bill['net_pct']:+.2f}%</span>
                       </div>
@@ -1971,7 +2028,11 @@ with tab5:
                     """,
                     unsafe_allow_html=True,
                 )
-            st.dataframe(closed_df, width="stretch", hide_index=True)
+            _closed_disp = closed_df.copy()
+            for _dcol in ("entry_date", "exit_date"):
+                if _dcol in _closed_disp.columns:
+                    _closed_disp[_dcol] = _closed_disp[_dcol].apply(_fmt_dmy)
+            st.dataframe(_closed_disp, width="stretch", hide_index=True)
         if not paper_df.empty:
             st.download_button(
                 "Download Paper Trade History (CSV)",
