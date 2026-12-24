@@ -269,15 +269,6 @@ def style_tradingview(fig: go.Figure, height: int = 440, right_axis: bool = True
 
 
 
-def _fmt_dmy(val) -> str:
-    """Display YYYY-MM-DD [HH:MM] dates as DD/MM/YYYY [HH:MM]."""
-    txt = str(val or "").strip()
-    if not txt or txt.lower() in ("nan", "nat", "none"):
-        return ""
-    import re as _re_dt
-    return _re_dt.sub(r"\b(\d{4})[-/](\d{2})[-/](\d{2})\b", r"\3/\2/\1", txt)
-
-
 def add_paper_trade(
     ticker: str,
     sector: str,
@@ -2004,7 +1995,7 @@ with tab5:
                       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
                         <div>
                           <span style="font-size:14px;font-weight:700;color:#ffffff;">{_t_c}</span>
-                          <span style="font-size:11px;color:#9598a1;margin-left:6px;">Qty {cr.get('qty')} · {_fmt_dmy(cr.get('exit_date',''))}</span>
+                          <span style="font-size:11px;color:#9598a1;margin-left:6px;">Qty {cr.get('qty')} · {cr.get('exit_date','')}</span>
                         </div>
                         <span style="font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:{_b_col}22;color:{_b_col};border:1px solid {_b_col}66;">{_b_res} · {_bill['net_pct']:+.2f}%</span>
                       </div>
@@ -2028,11 +2019,7 @@ with tab5:
                     """,
                     unsafe_allow_html=True,
                 )
-            _closed_disp = closed_df.copy()
-            for _dcol in ("entry_date", "exit_date"):
-                if _dcol in _closed_disp.columns:
-                    _closed_disp[_dcol] = _closed_disp[_dcol].apply(_fmt_dmy)
-            st.dataframe(_closed_disp, width="stretch", hide_index=True)
+            st.dataframe(closed_df, width="stretch", hide_index=True)
         if not paper_df.empty:
             st.download_button(
                 "Download Paper Trade History (CSV)",
