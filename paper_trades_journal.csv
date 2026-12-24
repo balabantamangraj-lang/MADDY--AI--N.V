@@ -4,6 +4,6 @@ id,ticker,sector,setup,entry_date,entry_price,stop_loss,target,qty,status,exit_d
 46,TRENT.NS,Consumer,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO TRAIL SL HIT,2026-11-22 13:59,3256.1,3260.98,3593.67,6.0,CLOSED,2026-12-10 15:30,3260.98,-30.23,-0.15,LOSS
 45,M&M.NS,Auto,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-11-22 13:58,3545.0,3339.33,3997.48,4.0,CLOSED,2026-12-08 13:03,3339.33,-843.95,-5.95,LOSS
 44,ULTRACEMCO.NS,Cement,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-11-23 00:44,12939.0,12363.86,14204.31,1.0,CLOSED,2026-12-03 18:53,12363.86,-594.55,-4.6,LOSS
-43,MARUTI.NS,Auto,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go,2026-11-23 00:44,14011.0,13227.57,15734.54,1.0,OPEN,,,0.0,0.0,OPEN
+43,MARUTI.NS,Auto,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-11-23 00:44,14011.0,13227.57,15734.54,1.0,CLOSED,2026-12-24 15:30,13227.57,-829.78,-5.92,LOSS
 42,HCLTECH.NS,IT,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-12-08 08:12,1539.6,1440.4,1757.84,10.0,CLOSED,2026-12-18 20:00,1440.4,-1015.09,-6.59,LOSS
 41,SUNPHARMA.NS,Pharma,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go,2026-12-18 14:31,2170.8,2073.64,2384.55,9.0,OPEN,,,0.0,0.0,OPEN
