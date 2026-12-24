@@ -400,7 +400,50 @@ st.markdown(
         background: linear-gradient(180deg, rgba(11, 20, 38, 0.94) 0%, rgba(6, 11, 22, 0.98) 100%) !important;
         border-right: 1px solid rgba(59, 130, 246, 0.25) !important;
       }
-      .block-container { padding-top: 2.75rem !important; padding-bottom: 2.2rem !important; }
+      .block-container { padding-top: 3.5rem !important; padding-bottom: 5.5rem !important; }
+      /* v2.1 Sticky Bottom Navigation Bar (Mobile App Feel) */
+      div[data-testid="stTabs"] > div:first-child {
+          position: fixed !important;
+          bottom: 0 !important;
+          left: 0 !important;
+          right: 0 !important;
+          z-index: 999 !important;
+          background: rgba(7, 12, 23, 0.96) !important;
+          border-top: 1px solid rgba(59, 130, 246, 0.28) !important;
+          padding: 6px 8px calc(8px + env(safe-area-inset-bottom)) 8px !important;
+          box-shadow: 0 -8px 24px rgba(2, 6, 23, 0.65) !important;
+      }
+      div[data-testid="stTabs"] [role="tablist"] {
+          display: flex !important;
+          justify-content: space-around !important;
+          overflow-x: auto !important;
+          gap: 4px !important;
+          scrollbar-width: none !important;
+          border-bottom: none !important;
+      }
+      div[data-testid="stTabs"] [role="tablist"]::-webkit-scrollbar { display: none !important; }
+      div[data-testid="stTabs"] button[role="tab"] {
+          padding: 6px 10px !important;
+          border-radius: 10px !important;
+          font-size: 11.5px !important;
+          font-weight: 600 !important;
+          white-space: nowrap !important;
+          color: #94A3B8 !important;
+          background: transparent !important;
+          border: 1px solid transparent !important;
+          margin: 0 !important;
+      }
+      div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+          color: #60A5FA !important;
+          background: rgba(37, 99, 235, 0.18) !important;
+          border: 1px solid rgba(59, 130, 246, 0.45) !important;
+      }
+      div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+          display: none !important;
+      }
+      div[data-testid="stTabs"] [data-baseweb="tab-border"] {
+          display: none !important;
+      }
 
       /* Frosted Glass Metric Cards */
       div[data-testid="stMetric"] {
