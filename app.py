@@ -391,6 +391,13 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+      @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;600;700;800&display=swap');
+      /* v2.2 Terminal Monospace Typewriter Font */
+      html, body, [class*="css"], .stApp, button, input, select, textarea,
+      div[data-testid="stMetricValue"], div[data-testid="stMetricLabel"],
+      div[data-testid="stMarkdownContainer"], p, span, h1, h2, h3, h4 {
+        font-family: 'JetBrains Mono', 'Inter', monospace !important;
+      }
       /* Royal Sapphire Frosted Glass Theme */
       .stApp {
         background: radial-gradient(circle at 18% 8%, rgba(37, 99, 235, 0.22) 0%, rgba(11, 18, 33, 0.96) 42%, #060B16 100%) !important;
@@ -1007,8 +1014,8 @@ with tab1:
         _bear_h = max(12, 84 - _bull_h)
 
         _fm_html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><style>
-*{{box-sizing:border-box;margin:0;padding:0;font-family:Inter,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;}}
+<html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet"><style>
+*{{box-sizing:border-box;margin:0;padding:0;font-family:'JetBrains Mono','Inter',monospace;-webkit-tap-highlight-color:transparent;}}
 body{{background:transparent;color:#E6EDF7;padding:2px 0 6px;}}
 .hub{{background:linear-gradient(160deg,rgba(15,26,48,0.92),rgba(7,12,23,0.96));border:1px solid rgba(59,130,246,0.28);border-radius:14px;padding:10px 10px 8px;}}
 .top-row{{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800;margin-bottom:4px;}}
