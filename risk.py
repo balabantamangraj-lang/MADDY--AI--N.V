@@ -170,7 +170,22 @@ def evaluate_trade_gate(
     config: RiskConfig = RiskConfig(),
     allow_fractional: bool = False,
 ) -> Tuple[bool, float, str]:
-    """Master 5-Rule Institutional Risk Gate + Kill-Switch."""
+    """Master 5-Rule Institutional Risk Gate + Kill-Switch (with strict NaN/invalid-data guard)."""
+    # Strict finite / positive data guard (blocks NaN, Inf, zero/negative equity, inverted SL)
+    if not all(isinstance(x, (int, float)) and math.isfinite(float(x)) for x in (entry_price, stop_loss, equity, peak_equity)):
+        return False, 0, "Invalid Data (NaN/Inf)"
+    if equity <= 0 or not (0 < stop_loss < entry_price):
+        return False, 0, "Invalid Price/Stop/Equity"
+    for open_t, pos in (open_positions or {}).items():
+        try:
+            p_entry = float(pos.get("entry", float("nan")))
+            p_sl = float(pos.get("sl", pos.get("stop_loss", float("nan"))))
+            p_qty = float(pos.get("qty", float("nan")))
+        except (TypeError, ValueError):
+            return False, 0, f"Invalid Open Position Data ({open_t})"
+        if not (math.isfinite(p_entry) and math.isfinite(p_sl) and math.isfinite(p_qty)):
+            return False, 0, f"Invalid Open Position Data ({open_t})"
+
     if ticker in open_positions:
         return False, 0, "Already in Position"
 

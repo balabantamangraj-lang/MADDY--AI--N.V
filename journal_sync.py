@@ -48,7 +48,7 @@ def compute_indian_delivery_bill(
         brokerage = 0.0
         stt = turnover * 0.001           # 0.1% on Buy + 0.1% on Sell
         stamp_duty = buy_val * 0.00015   # 0.015% on Buy
-        exchange_fee = turnover * 0.0000325
+        exchange_fee = turnover * 0.0000297  # Updated NSE delivery txn fee (0.00297%)
         sebi_fee = turnover * 0.000001
         gst = (brokerage + exchange_fee + sebi_fee) * 0.18
         dp_charge = 15.93 if sell_val > 0 else 0.0  # Standard CDSL DP incl. GST
