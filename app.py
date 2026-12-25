@@ -392,11 +392,17 @@ st.markdown(
     """
     <style>
       @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;600;700;800&display=swap');
-      /* v2.2 Terminal Monospace Typewriter Font */
-      html, body, [class*="css"], .stApp, button, input, select, textarea,
+      /* v2.2 Terminal Monospace Typewriter Font (protects Streamlit Material Icons!) */
+      .stApp, p, h1, h2, h3, h4, h5, h6, input, select, textarea, label,
       div[data-testid="stMetricValue"], div[data-testid="stMetricLabel"],
-      div[data-testid="stMarkdownContainer"], p, span, h1, h2, h3, h4 {
+      div[data-testid="stMarkdownContainer"] p,
+      div[data-testid="stMarkdownContainer"] li,
+      div[data-testid="stCaptionContainer"] {
         font-family: 'JetBrains Mono', 'Inter', monospace !important;
+      }
+      [data-testid="stIconMaterial"], .material-icons, .material-symbols-rounded,
+      span[class*="material"] {
+        font-family: "Material Symbols Rounded", "Material Icons" !important;
       }
       /* Royal Sapphire Frosted Glass Theme */
       .stApp {
