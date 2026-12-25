@@ -1082,7 +1082,7 @@ const DATA={_fm_json};
 const CURR="{curr}";
 let FLT="all";
 function spk(v,b){{if(!v||v.length<2)return"";const mn=Math.min(...v),mx=Math.max(...v),col=b?"#10B981":"#F43F5E";const p=v.map((x,i)=>`${{(i/(v.length-1))*80}},${{22-((x-mn)/Math.max(0.01,mx-mn))*18}}`).join(" ");return`<svg viewBox="0 0 80 24" width="100%" height="22" style="margin-top:4px;"><polyline fill="none" stroke="${{col}}" stroke-width="2" stroke-linecap="round" points="${{p}}"/></svg>`;}}
-function showD(t){{const s=DATA.find(x=>x.t===t);if(!s)return;const m=document.getElementById("detail");m.className="modal open";const col=s.bull?"#34D399":"#FB7185";m.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;"><div><b style="font-size:14px;color:#fff;">${{s.t}}</b> <span style="font-size:10px;color:${{col}};font-weight:800;">${{s.rs>=0?"+":""}}${{s.rs}}% RS</span><div style="font-size:10px;color:#94A3B8;">${{s.sec}} · Score ${{s.sc}}/100 · ${{s.st}}</div></div><button onclick="document.getElementById('detail').className='modal'" style="background:#1E293B;color:#fff;border:none;border-radius:99px;width:24px;height:24px;cursor:pointer;font-weight:700;">✕</button></div><div style="display:flex;justify-content:space-between;font-size:11px;margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,0.16);"><span>LTP <b>${{CURR}}${{s.price.toLocaleString()}}</b></span><span>ADX <b>${{s.adx}}</b> · RSI <b>${{s.rsi}}</b></span></div><div style="font-size:10.5px;color:#CBD5E1;margin-top:5px;">Setup: <b>${{s.setup}}</b></div><div style="font-size:11px;margin-top:4px;"><span style="color:#FB7185;font-weight:700;">SL ${{CURR}}${{s.sl.toLocaleString()}}</span> · <span style="color:#34D399;font-weight:700;">TP ${{CURR}}${{s.tp.toLocaleString()}}</span></div>`;}}
+function showD(t){{const s=DATA.find(x=>x.t===t);if(!s)return;const m=document.getElementById("detail");m.className="modal open";const col=s.bull?"#34D399":"#FB7185";m.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;"><div><b style="font-size:14px;color:#fff;">${{s.t}}</b> <span style="font-size:10px;color:${{col}};font-weight:800;">${{s.rs>=0?"+":""}}${{s.rs}}% RS</span><div style="font-size:10px;color:#94A3B8;">${{s.sec}} · Score ${{s.sc}}/100 · ${{s.st}}</div></div><button onclick="document.getElementById('detail').className='modal'" style="background:#1E293B;color:#fff;border:none;border-radius:99px;width:24px;height:24px;cursor:pointer;font-weight:700;">✕</button></div><div style="display:flex;justify-content:space-between;font-size:11px;margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,0.16);"><span>LTP <b>${{CURR}}${{s.price.toLocaleString()}}</b></span><span>ADX <b>${{s.adx}}</b> · RSI <b>${{s.rsi}}</b></span></div><div style="font-size:10.5px;color:#CBD5E1;margin-top:5px;">Setup: <b>${{s.setup}}</b></div><div style="font-size:11px;margin-top:4px;"><span style="color:#FB7185;font-weight:700;">SL ${{CURR}}${{s.sl.toLocaleString()}}</span> · <span style="color:#34D399;font-weight:700;">TP ${{CURR}}${{s.tp.toLocaleString()}}</span></div><div style="display:flex;gap:8px;margin-top:9px;"><a href="https://in.tradingview.com/chart/?symbol=${{s.t.endsWith('.NS')?'NSE:'+s.t.slice(0,-3).replace(/[&-]/g,'_'):(s.t==='^NSEI'?'NSE:NIFTY':(s.t==='^NSEBANK'?'NSE:BANKNIFTY':s.t))}}" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;text-decoration:none;background:#1E293B;border:1px solid rgba(56,189,248,0.45);color:#E0F2FE;padding:6px 8px;border-radius:8px;font-size:10.5px;font-weight:700;">📈 TradingView</a><a href="https://www.angelone.in/trade/" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;text-decoration:none;background:#1E293B;border:1px solid rgba(52,211,153,0.45);color:#D1FAE5;padding:6px 8px;border-radius:8px;font-size:10.5px;font-weight:700;">🏦 Angel One</a></div>`;}}
 function draw(){{const lst=DATA.filter(x=>FLT==="all"||(FLT==="bull"?x.bull:!x.bull));document.getElementById("grid").innerHTML=lst.map(s=>`<div class="card ${{s.bull?'cb':'cr'}}" onclick="showD('${{s.t}}')"><div class="ctop"><div style="min-width:0;"><div class="sym">${{s.lbl}}</div><div class="sub">${{s.sec}} · Sc ${{s.sc}}</div></div><span class="rs ${{s.bull?'rsb':'rsr'}}">${{s.rs>=0?'+':''}}${{s.rs.toFixed(1)}}%</span></div>${{spk(s.spark,s.bull)}}<div class="bot"><span>${{CURR}}${{s.price.toLocaleString()}}</span><span>ADX ${{s.adx}}</span></div></div>`).join("");}}
 function setF(f,btn){{FLT=f;document.querySelectorAll('.pill').forEach(b=>b.className='pill');btn.className='pill on-'+f;draw();}}
 draw();
@@ -1090,7 +1090,7 @@ draw();
 
         st.subheader("Swing Flow-Map (Live Signal Radar)")
         st.caption("Kisi bhi stock card par tap karke instant **SL / TP / Score / ADX** dekhein.")
-        components.html(_fm_html, height=620, scrolling=True)
+        components.html(_fm_html, height=660, scrolling=True)
 
         with st.expander(f"📋 Full Raw Signal Table ({len(scan_df)} Assets) · Tap to open", expanded=False):
             st.caption("Kisi bhi row par tap karein — seedha Smart Chart mein khulega.")
@@ -1320,6 +1320,30 @@ with tab2:
         """,
         unsafe_allow_html=True,
     )
+
+    # Optional one-tap external links (in-app chart stays default & clean)
+    _ext_sym = selected_ticker.upper().strip()
+    if _ext_sym.endswith(".NS"):
+        _tv_symbol = "NSE:" + _ext_sym[:-3].replace("&", "_").replace("-", "_")
+    elif _ext_sym == "^NSEI":
+        _tv_symbol = "NSE:NIFTY"
+    elif _ext_sym == "^NSEBANK":
+        _tv_symbol = "NSE:BANKNIFTY"
+    else:
+        _tv_symbol = _ext_sym
+    _ext_c1, _ext_c2 = st.columns(2)
+    with _ext_c1:
+        st.link_button(
+            f"📈 TradingView ({_tv_symbol})",
+            f"https://in.tradingview.com/chart/?symbol={_tv_symbol}",
+            use_container_width=True,
+        )
+    with _ext_c2:
+        st.link_button(
+            "🏦 Open Angel One",
+            "https://www.angelone.in/trade/",
+            use_container_width=True,
+        )
 
     chart_engine = st.radio(
         "Chart Engine",
