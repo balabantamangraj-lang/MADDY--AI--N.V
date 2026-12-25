@@ -2228,7 +2228,7 @@ with tab5:
             _tb_rep = _tb.analyze_portfolio_health(
                 trades_df=paper_df,
                 market_data=stock_data,
-                bench_df=bench_df,
+                bench_df=nifty_df,
                 scan_df=scan_df,
                 regime=str(regime.get("regime", "NEUTRAL")),
                 activity_df=_tb_act,
