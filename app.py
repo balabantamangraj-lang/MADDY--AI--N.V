@@ -914,8 +914,8 @@ with tab1:
         allow_fractional=allow_frac,
         top_n=top_n_val,
     )
-    with st.container(border=True):
-        st.subheader(f"This Month's Top-{top_n_val} Portfolio Action Plan")
+    _top5_badge = "🛡️ Bear Shield" if top5_plan["shield_active"] else f"{len(top5_plan['table'])} Leaders Ready"
+    with st.expander(f"🏆 This Month's Top-{top_n_val} Portfolio Action Plan ({_top5_badge}) · Tap to open", expanded=False):
         if top5_plan["shield_active"]:
             st.warning(f"**Status:** {top5_plan['mode']}")
         else:
@@ -943,22 +943,158 @@ with tab1:
             axis=1,
         )
 
-        st.subheader("Live Signal Table")
-        st.caption("Kisi bhi stock ki row par tap karo ya neeche **📉 Chart** dabao — seedha Smart Chart mein khulega.")
-        _tbl_evt = st.dataframe(
-            scan_df,
-            width="stretch",
-            hide_index=True,
-            on_select="rerun",
-            selection_mode="single-row",
-            key="scan_table_sel",
-        )
-        _sel_rows = _tbl_evt.selection.rows if (_tbl_evt and hasattr(_tbl_evt, "selection")) else []
-        if _sel_rows:
-            _picked_t = str(scan_df.iloc[_sel_rows[0]]["Ticker"])
-            if st.session_state.get("_last_table_picked") != _picked_t:
-                st.session_state["_last_table_picked"] = _picked_t
-                jump_to_chart(_picked_t)
+        # v2.2 Mobile-First Live Swing Flow-Map (replaces cramped horizontal table)
+        import json as _json_fm
+        _fm_rows = []
+        _fm_bull_n = 0
+        _fm_bear_n = 0
+        for _, _fr in scan_df.iterrows():
+            _ft = str(_fr.get("Ticker", "")).strip()
+            _rs_v = safe_float(_fr.get("RS_vs_Bench", _fr.get("RS_vs_Nifty", 0.0)))
+            _is_bull_f = _rs_v > 0
+            if _is_bull_f:
+                _fm_bull_n += 1
+            else:
+                _fm_bear_n += 1
+            _f_df = stock_data.get(_ft)
+            _spark_pts = []
+            _ltp_v = safe_float(_fr.get("Entry", 0.0))
+            if _f_df is not None and not _f_df.empty and "Close" in _f_df.columns:
+                _tail = _f_df["Close"].dropna().tail(10).tolist()
+                _spark_pts = [round(float(x), 2) for x in _tail]
+                if _tail:
+                    _ltp_v = float(_tail[-1])
+            _fm_rows.append({
+                "t": _ft,
+                "lbl": _ft.replace(".NS", ""),
+                "sec": str(_fr.get("Sector", "")),
+                "bull": _is_bull_f,
+                "rs": round(_rs_v, 2),
+                "sc": int(safe_float(_fr.get("Score", 0))),
+                "adx": round(safe_float(_fr.get("ADX14", 0.0)), 1),
+                "rsi": round(safe_float(_fr.get("RSI14", 50.0)), 1),
+                "st": str(_fr.get("Status", "")),
+                "setup": str(_fr.get("Setup", "")),
+                "price": round(_ltp_v, 2),
+                "sl": round(safe_float(_fr.get("StopLoss", 0.0)), 2),
+                "tp": round(safe_float(_fr.get("Target", 0.0)), 2),
+                "spark": _spark_pts,
+            })
+
+        # Keep top 8 bullish + top 6 bearish for clean phone cards, full counts in hub
+        _fm_bull_top = sorted([x for x in _fm_rows if x["bull"]], key=lambda x: x["rs"], reverse=True)[:8]
+        _fm_bear_top = sorted([x for x in _fm_rows if not x["bull"]], key=lambda x: x["rs"])[:6]
+        _fm_display = _fm_bull_top + _fm_bear_top
+        _fm_json = _json_fm.dumps(_fm_display).replace("</", "<\/")
+        _fm_b_svg_items = _fm_bull_top[:5]
+        _fm_r_svg_items = _fm_bear_top[:5]
+
+        def _svg_lbl(items, x_pos, anchor, color, ys):
+            out = []
+            for idx_s, it_s in enumerate(items):
+                if idx_s >= len(ys):
+                    break
+                out.append(
+                    f'<text x="{x_pos}" y="{ys[idx_s]}" text-anchor="{anchor}" fill="{color}" font-size="8.5" font-weight="700">'
+                    f'{it_s["lbl"]} {it_s["rs"]:+.1f}%</text>'
+                )
+            return "".join(out)
+
+        _ys_l = [10, 29, 48, 67, 88]
+        _ys_r = [12, 32, 52, 72, 92]
+        _total_assets = max(1, _fm_bull_n + _fm_bear_n)
+        _bull_h = max(12, min(72, int(round(84 * (_fm_bull_n / _total_assets)))))
+        _bear_h = max(12, 84 - _bull_h)
+
+        _fm_html = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{{box-sizing:border-box;margin:0;padding:0;font-family:Inter,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;}}
+body{{background:transparent;color:#E6EDF7;padding:2px 0 6px;}}
+.hub{{background:linear-gradient(160deg,rgba(15,26,48,0.92),rgba(7,12,23,0.96));border:1px solid rgba(59,130,246,0.28);border-radius:14px;padding:10px 10px 8px;}}
+.top-row{{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800;margin-bottom:4px;}}
+.b-txt{{color:#34D399;}} .r-txt{{color:#FB7185;}} .c-txt{{color:#94A3B8;font-size:9.5px;}}
+.line{{stroke-dasharray:6 4;animation:d 18s linear infinite;}} @keyframes d{{to{{stroke-dashoffset:-100;}}}}
+.pills{{display:flex;gap:6px;margin:10px 0 8px;flex-wrap:wrap;}}
+.pill{{padding:5px 11px;border-radius:999px;font-size:11px;font-weight:700;background:#0F172A;border:1px solid rgba(148,163,184,0.26);color:#94A3B8;cursor:pointer;}}
+.pill.on-all{{background:rgba(59,130,246,0.22);border-color:#60A5FA;color:#DBEAFE;}}
+.pill.on-bull{{background:rgba(16,185,129,0.2);border-color:#34D399;color:#6EE7B7;}}
+.pill.on-bear{{background:rgba(244,63,94,0.2);border-color:#FB7185;color:#FDA4AF;}}
+.grid{{display:grid;grid-template-columns:1fr 1fr;gap:8px;}}
+.card{{border-radius:12px;padding:9px 10px;cursor:pointer;transition:transform .12s;}}
+.card:active{{transform:scale(0.97);}}
+.cb{{background:linear-gradient(145deg,rgba(6,78,59,0.34),rgba(7,18,28,0.92));border:1px solid rgba(16,185,129,0.42);}}
+.cr{{background:linear-gradient(145deg,rgba(136,19,55,0.28),rgba(18,9,18,0.92));border:1px solid rgba(244,63,94,0.38);}}
+.ctop{{display:flex;justify-content:space-between;align-items:flex-start;gap:4px;}}
+.sym{{font-size:11.5px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}}
+.sub{{font-size:9.5px;color:#94A3B8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}}
+.rs{{font-size:9.5px;font-weight:800;padding:1px 6px;border-radius:999px;flex-shrink:0;}}
+.rsb{{background:rgba(16,185,129,0.2);color:#6EE7B7;}} .rsr{{background:rgba(244,63,94,0.2);color:#FDA4AF;}}
+.bot{{display:flex;justify-content:space-between;font-size:10px;margin-top:3px;color:#CBD5E1;font-weight:600;}}
+.modal{{display:none;margin-top:8px;border-radius:12px;padding:11px;background:#0D182E;border:1px solid rgba(96,165,250,0.5);}}
+.modal.open{{display:block;}}
+</style></head><body>
+<div class="hub">
+  <div class="top-row"><span class="b-txt">🟢 BULLISH RS: {_fm_bull_n}</span><span class="c-txt">{len(_fm_rows)} ASSETS HUB</span><span class="r-txt">WEAK RS: {_fm_bear_n} 🔴</span></div>
+  <svg viewBox="0 0 360 104" width="100%" height="96">
+    <defs>
+      <linearGradient id="gb" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0.7"/><stop offset="100%" stop-color="#10B981"/></linearGradient>
+      <linearGradient id="gr" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0.7"/><stop offset="100%" stop-color="#F43F5E"/></linearGradient>
+    </defs>
+    <rect x="173" y="8" width="14" height="88" rx="7" fill="#0F172A" stroke="#38BDF8" stroke-width="1"/>
+    <rect x="175" y="10" width="10" height="{_bull_h}" rx="5" fill="#10B981"/>
+    <rect x="175" y="{10 + _bull_h + 2}" width="10" height="{max(4, _bear_h - 2)}" rx="5" fill="#F43F5E"/>
+    <path class="line" d="M173,16 C125,16 115,12 72,12" stroke="url(#gb)" stroke-width="2" fill="none"/>
+    <path class="line" d="M173,26 C125,26 115,31 72,31" stroke="url(#gb)" stroke-width="1.7" fill="none"/>
+    <path class="line" d="M173,36 C125,36 115,50 72,50" stroke="url(#gb)" stroke-width="1.4" fill="none"/>
+    <path class="line" d="M173,46 C125,46 115,69 72,69" stroke="url(#gb)" stroke-width="1.2" fill="none"/>
+    <path class="line" d="M173,54 C125,54 115,89 72,89" stroke="url(#gb)" stroke-width="1.0" fill="none" opacity="0.7"/>
+    <path class="line" d="M187,60 C235,60 245,14 288,14" stroke="url(#gr)" stroke-width="2" fill="none"/>
+    <path class="line" d="M187,68 C235,68 245,34 288,34" stroke="url(#gr)" stroke-width="1.7" fill="none"/>
+    <path class="line" d="M187,76 C235,76 245,54 288,54" stroke="url(#gr)" stroke-width="1.4" fill="none"/>
+    <path class="line" d="M187,84 C235,84 245,74 288,74" stroke="url(#gr)" stroke-width="1.2" fill="none"/>
+    <path class="line" d="M187,92 C235,92 245,93 288,93" stroke="url(#gr)" stroke-width="1.0" fill="none" opacity="0.7"/>
+    {_svg_lbl(_fm_b_svg_items, 4, "start", "#6EE7B7", _ys_l)}
+    {_svg_lbl(_fm_r_svg_items, 356, "end", "#FDA4AF", _ys_r)}
+  </svg>
+</div>
+<div id="detail" class="modal"></div>
+<div class="pills">
+  <button class="pill on-all" onclick="setF('all',this)">All ({len(_fm_display)})</button>
+  <button class="pill" onclick="setF('bull',this)">🟢 Strong ({len(_fm_bull_top)})</button>
+  <button class="pill" onclick="setF('bear',this)">🔴 Weak ({len(_fm_bear_top)})</button>
+</div>
+<div id="grid" class="grid"></div>
+<script>
+const DATA={_fm_json};
+const CURR="{curr}";
+let FLT="all";
+function spk(v,b){{if(!v||v.length<2)return"";const mn=Math.min(...v),mx=Math.max(...v),col=b?"#10B981":"#F43F5E";const p=v.map((x,i)=>`${{(i/(v.length-1))*80}},${{22-((x-mn)/Math.max(0.01,mx-mn))*18}}`).join(" ");return`<svg viewBox="0 0 80 24" width="100%" height="22" style="margin-top:4px;"><polyline fill="none" stroke="${{col}}" stroke-width="2" stroke-linecap="round" points="${{p}}"/></svg>`;}}
+function showD(t){{const s=DATA.find(x=>x.t===t);if(!s)return;const m=document.getElementById("detail");m.className="modal open";const col=s.bull?"#34D399":"#FB7185";m.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;"><div><b style="font-size:14px;color:#fff;">${{s.t}}</b> <span style="font-size:10px;color:${{col}};font-weight:800;">${{s.rs>=0?"+":""}}${{s.rs}}% RS</span><div style="font-size:10px;color:#94A3B8;">${{s.sec}} · Score ${{s.sc}}/100 · ${{s.st}}</div></div><button onclick="document.getElementById('detail').className='modal'" style="background:#1E293B;color:#fff;border:none;border-radius:99px;width:24px;height:24px;cursor:pointer;font-weight:700;">✕</button></div><div style="display:flex;justify-content:space-between;font-size:11px;margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,0.16);"><span>LTP <b>${{CURR}}${{s.price.toLocaleString()}}</b></span><span>ADX <b>${{s.adx}}</b> · RSI <b>${{s.rsi}}</b></span></div><div style="font-size:10.5px;color:#CBD5E1;margin-top:5px;">Setup: <b>${{s.setup}}</b></div><div style="font-size:11px;margin-top:4px;"><span style="color:#FB7185;font-weight:700;">SL ${{CURR}}${{s.sl.toLocaleString()}}</span> · <span style="color:#34D399;font-weight:700;">TP ${{CURR}}${{s.tp.toLocaleString()}}</span></div>`;}}
+function draw(){{const lst=DATA.filter(x=>FLT==="all"||(FLT==="bull"?x.bull:!x.bull));document.getElementById("grid").innerHTML=lst.map(s=>`<div class="card ${{s.bull?'cb':'cr'}}" onclick="showD('${{s.t}}')"><div class="ctop"><div style="min-width:0;"><div class="sym">${{s.lbl}}</div><div class="sub">${{s.sec}} · Sc ${{s.sc}}</div></div><span class="rs ${{s.bull?'rsb':'rsr'}}">${{s.rs>=0?'+':''}}${{s.rs.toFixed(1)}}%</span></div>${{spk(s.spark,s.bull)}}<div class="bot"><span>${{CURR}}${{s.price.toLocaleString()}}</span><span>ADX ${{s.adx}}</span></div></div>`).join("");}}
+function setF(f,btn){{FLT=f;document.querySelectorAll('.pill').forEach(b=>b.className='pill');btn.className='pill on-'+f;draw();}}
+draw();
+</script></body></html>"""
+
+        st.subheader("Swing Flow-Map (Live Signal Radar)")
+        st.caption("Kisi bhi stock card par tap karke instant **SL / TP / Score / ADX** dekhein.")
+        components.html(_fm_html, height=620, scrolling=True)
+
+        with st.expander(f"📋 Full Raw Signal Table ({len(scan_df)} Assets) · Tap to open", expanded=False):
+            st.caption("Kisi bhi row par tap karein — seedha Smart Chart mein khulega.")
+            _tbl_evt = st.dataframe(
+                scan_df,
+                width="stretch",
+                hide_index=True,
+                on_select="rerun",
+                selection_mode="single-row",
+                key="scan_table_sel",
+            )
+            _sel_rows = _tbl_evt.selection.rows if (_tbl_evt and hasattr(_tbl_evt, "selection")) else []
+            if _sel_rows:
+                _picked_t = str(scan_df.iloc[_sel_rows[0]]["Ticker"])
+                if st.session_state.get("_last_table_picked") != _picked_t:
+                    st.session_state["_last_table_picked"] = _picked_t
+                    jump_to_chart(_picked_t)
 
         # Upgrade #2: Sector Strength Radar (Top-Down Filter)
         sec_df = compute_sector_strength(scan_df)
