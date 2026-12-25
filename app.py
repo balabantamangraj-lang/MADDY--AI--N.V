@@ -2216,6 +2216,49 @@ with tab5:
                     st.session_state.pop("_confirm_close_id", None)
                     st.rerun()
 
+    # Maddy Trade Brain (Read-Only Observer, Live Health & SL Autopsy)
+    with st.expander("🧠 Trade Brain (Live Health & SL Autopsy)", expanded=False):
+        try:
+            import trade_brain as _tb
+            _tb_act = None
+            try:
+                _tb_act = fetch_activity_log(limit=100)
+            except Exception:
+                _tb_act = None
+            _tb_rep = _tb.analyze_portfolio_health(
+                trades_df=paper_df,
+                market_data=stock_data,
+                bench_df=bench_df,
+                scan_df=scan_df,
+                regime=str(regime.get("regime", "NEUTRAL")),
+                activity_df=_tb_act,
+            )
+            st.caption("Read-Only Self-Monitor: SL, TP, aur strategy math ko kabhi override nahi karta.")
+            for _bl in _tb_rep.get("brain_lessons", []):
+                st.markdown(f"- {_bl}")
+
+            if _tb_rep.get("open_reports"):
+                st.markdown("**Live Open Position Health**")
+                for _op in _tb_rep["open_reports"]:
+                    _flg = " · ".join(_op["flags"]) if _op["flags"] else "Trend & SL healthy"
+                    st.markdown(
+                        f"{_op['health_icon']} **{_op['ticker']}** (`{_op['strategy']}`) · "
+                        f"`{_op['r_mult']:+.2f}R` · {_op['days_held']}d · SL `{_op['dist_sl_pct']:.1f}%` door · {_flg}"
+                    )
+
+            _tb_losses = [x for x in _tb_rep.get("closed_autopsies", []) if not x["is_win"]]
+            if _tb_losses:
+                st.markdown("**SL Autopsy (Kyun Gaya SL?)**")
+                for _au in _tb_losses[:8]:
+                    st.markdown(
+                        f"- **{_au['ticker']}** ({_fmt_dmy(_au['exit_date'])}) · Net `{curr}{_au['net_pnl']:+,.2f}` · "
+                        f"Reason: **{_au['primary_cause']}** — {_au['lesson']}"
+                    )
+            elif not _tb_rep.get("open_reports"):
+                st.info("Abhi koi open trade ya SL loss nahi hai. Jaise hi trades chalenge, Brain exact tracking & autopsy yahan dikhayega.")
+        except Exception as _tb_err:
+            st.caption(f"Trade Brain standby: {_tb_err}")
+
     # Closed Trades + CSV Backup + Reset
     with st.expander(f"Closed Paper Trades ({len(closed_df)}) · Tax Bills & Cloud Journal"):
         if not closed_df.empty:
