@@ -259,7 +259,15 @@ else:
         return _download_raw(ticker, period=period, interval=interval)
 
 
-def _batch_download_raw(
+LAST_DATA_SOURCE: str = "yfinance (Default)"
+
+
+def get_last_data_source() -> str:
+    """Return label of the data source used in the most recent watchlist load."""
+    return LAST_DATA_SOURCE
+
+
+def _yfinance_batch_raw(
     tickers_tuple: tuple[str, ...],
     period: str = "2y",
     interval: str = "1d",
@@ -303,6 +311,33 @@ def _batch_download_raw(
             if not df.empty and len(df) >= 60:
                 data[t] = df
     return data
+
+
+def _batch_download_raw(
+    tickers_tuple: tuple[str, ...],
+    period: str = "2y",
+    interval: str = "1d",
+) -> Dict[str, pd.DataFrame]:
+    """Prefer Read-Only Angel One SmartAPI when secrets are configured, with automatic yfinance fallback."""
+    global LAST_DATA_SOURCE
+    try:
+        import broker_feed as _bf
+        if _bf.is_broker_configured():
+            def _fb(missing_list, fb_period, fb_interval):
+                return _yfinance_batch_raw(tuple(missing_list), period=fb_period, interval=fb_interval)
+            data, src_label = _bf.load_ohlcv_with_fallback(
+                list(tickers_tuple),
+                period=period,
+                interval=interval,
+                fallback_loader=_fb,
+            )
+            if data:
+                LAST_DATA_SOURCE = src_label
+                return data
+    except Exception:
+        pass
+    LAST_DATA_SOURCE = "yfinance (Default)"
+    return _yfinance_batch_raw(tickers_tuple, period=period, interval=interval)
 
 
 if _HAS_STREAMLIT:
