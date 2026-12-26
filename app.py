@@ -39,11 +39,15 @@ from data_feed import (
     BrokerBridge,
     fetch_ohlcv,
     generate_demo_ohlcv,
-    get_last_data_source,
     get_sector,
     load_watchlist_data,
     safe_float,
 )
+try:
+    from data_feed import get_last_data_source
+except ImportError:
+    def get_last_data_source() -> str:
+        return "yfinance (Default)"
 from risk import (
     RiskConfig,
     calculate_position_size,
