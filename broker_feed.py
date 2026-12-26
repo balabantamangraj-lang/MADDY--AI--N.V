@@ -323,13 +323,17 @@ def load_ohlcv_with_fallback(
         try:
             if client.login():
                 for t in tickers:
-                    try:
-                        df = client.fetch_ohlcv(t, period=period, interval=interval)
-                        if not df.empty and len(df) >= 60:
-                            data[t.upper().strip()] = df
-                            used_broker = True
-                    except Exception:
-                        pass
+                    for attempt in range(3):  # 1 initial + max 2 backoff retries
+                        try:
+                            df = client.fetch_ohlcv(t, period=period, interval=interval)
+                            if not df.empty and len(df) >= 60:
+                                data[t.upper().strip()] = df
+                                used_broker = True
+                                break
+                        except Exception:
+                            pass
+                        if attempt < 2:
+                            time.sleep(0.6 * (2 ** attempt))  # 0.6s, then 1.2s
                     if throttle_sec > 0:
                         time.sleep(throttle_sec)
         except Exception:

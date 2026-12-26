@@ -39,6 +39,7 @@ from data_feed import (
     BrokerBridge,
     fetch_ohlcv,
     generate_demo_ohlcv,
+    get_last_data_source,
     get_sector,
     load_watchlist_data,
     safe_float,
@@ -661,7 +662,12 @@ else:
         stock_data = load_watchlist_data(watchlist, period=period)
 
 if nifty_df.empty or not stock_data:
-    st.warning("Live NSE data load nahi ho paya. Sidebar khol kar **Offline Demo Data Mode** ON karo aur turant test karo.")
+    st.warning("Live NSE data load nahi ho paya. Neeche **Retry Live Data** dabao, ya sidebar khol kar **Offline Demo Data Mode** ON karo.")
+    _last_src = get_last_data_source()
+    st.caption(f"Last data source tried: `{_last_src}`")
+    if st.button("🔄 Retry Live Data", key="empty_data_retry_btn", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
     st.stop()
 
 regime = check_nifty_regime(nifty_df)
