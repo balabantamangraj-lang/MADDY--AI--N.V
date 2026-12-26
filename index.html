@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Maddy AI — Quant Terminal</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Maddy AI" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --card: #101827;
+      --card-2: #151f33;
+      --border: #1e2d48;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #04070d;
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .app-shell {
+      max-width: 460px;
+      margin: 0 auto;
+      min-height: 100vh;
+      background: var(--bg);
+      border-left: 1px solid #121c2e;
+      border-right: 1px solid #121c2e;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .glass-card {
+      background: linear-gradient(180deg, rgba(21,31,51,0.94), rgba(16,24,39,0.98));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+    }
+    .tab-panel { display: none; animation: fadeUp 0.2s ease-out; }
+    .tab-panel.active { display: block; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 460px;
+      background: rgba(8, 13, 24, 0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+      padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+      z-index: 40;
+    }
+    .nav-btn {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 7px 4px;
+      border-radius: 12px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      transition: all 0.16s ease;
+    }
+    .nav-btn.active {
+      color: #60a5fa;
+      background: rgba(59, 130, 246, 0.14);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .toast {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 60;
+      transition: transform 0.22s ease;
+      pointer-events: none;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .range-track {
+      height: 8px;
+      border-radius: 999px;
+      background: #1e293b;
+      position: relative;
+      overflow: hidden;
+    }
+    .range-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+    .full-menu-page {
+      position: fixed;
+      top: 0;
+      left: 50%;
+      transform: translateX(calc(-50% + 100%));
+      width: 100%;
+      max-width: 460px;
+      height: 100vh;
+      background: var(--bg);
+      z-index: 55;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      opacity: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .full-menu-page.open {
+      transform: translateX(-50%);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .menu-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 14px;
+      border-radius: 14px;
+      background: #101827;
+      border: 1px solid #1c2a44;
+      text-align: left;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+    .menu-row:active { transform: scale(0.99); background: #152036; }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <!-- Full-Screen BHIM-Style M Logo Page -->
+  <section id="sideDrawer" class="full-menu-page" aria-label="Maddy AI profile and settings page">
+    <!-- Top Bar with Back Arrow -->
+    <div class="sticky top-0 z-10 px-4 pt-3.5 pb-3 flex items-center gap-3" style="background: rgba(7,11,20,0.94); backdrop-filter: blur(12px); border-bottom: 1px solid #162238;">
+      <button id="closeDrawerBtn" aria-label="Back to home" class="w-9 h-9 rounded-xl border border-slate-700 bg-slate-900/90 text-slate-100 text-lg font-bold flex items-center justify-center active:scale-90 transition shrink-0">
+        ←
+      </button>
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <span class="w-8 h-8 rounded-xl flex items-center justify-center font-extrabold text-sm text-white shrink-0" style="background: linear-gradient(135deg, #2563eb, #0ea5e9);">M</span>
+        <div class="min-w-0">
+          <p class="text-sm font-extrabold truncate">Maddy AI</p>
+          <p class="text-[11px] text-slate-400 truncate">NSE Quant Terminal · Paper Test</p>
+        </div>
+      </div>
+      <span class="pill text-[10px]" style="background: rgba(34,197,94,0.14); color: #4ade80; border: 1px solid rgba(34,197,94,0.25);">READ-ONLY</span>
+    </div>
+
+    <div class="p-4 space-y-4 pb-10">
+      <!-- Status Hero Card (like BHIM top card) -->
+      <div class="glass-card p-4 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">Active Feed &amp; Mode</p>
+          <p id="dataModeDesc" class="text-sm font-bold text-slate-100 mt-1">Dec 25 Live Snapshot</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">Angel One SmartAPI + yfinance fallback</p>
+        </div>
+        <button id="demoToggleBtn" class="px-3 py-2 rounded-xl text-xs font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 active:scale-95 transition shrink-0">Snapshot</button>
+      </div>
+
+      <!-- Quick Jump Grid (4 tiles like BHIM payment methods) -->
+      <div class="glass-card p-4 space-y-3">
+        <p class="text-xs font-bold text-slate-200">Quick Jump</p>
+        <div class="grid grid-cols-4 gap-2 text-center">
+          <button data-drawer-goto="home" class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 active:scale-95 transition">
+            <div class="text-lg">🏠</div>
+            <div class="text-[11px] font-semibold text-slate-200 mt-1">Home</div>
+          </button>
+          <button data-drawer-goto="signals" class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 active:scale-95 transition">
+            <div class="text-lg">🛡️</div>
+            <div class="text-[11px] font-semibold text-slate-200 mt-1">Guards</div>
+          </button>
+          <button data-drawer-goto="positions" class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 active:scale-95 transition">
+            <div class="text-lg">📈</div>
+            <div class="text-[11px] font-semibold text-slate-200 mt-1">Positions</div>
+          </button>
+          <button data-drawer-goto="brain" class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 active:scale-95 transition">
+            <div class="text-lg">🧠</div>
+            <div class="text-[11px] font-semibold text-slate-200 mt-1">Brain</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Market Mode Card -->
+      <div class="glass-card p-4 space-y-2.5">
+        <p class="text-xs font-bold text-slate-200">Market Mode</p>
+        <div class="flex gap-2" id="marketModeGroup">
+          <button data-market="NSE" class="flex-1 py-2 rounded-xl text-xs font-bold border border-blue-500 bg-blue-500/20 text-blue-300">NSE</button>
+          <button data-market="Crypto" class="flex-1 py-2 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-slate-300">Crypto</button>
+          <button data-market="Global" class="flex-1 py-2 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-slate-300">Global</button>
+        </div>
+      </div>
+
+      <!-- Risk Control Card -->
+      <div class="glass-card p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-200">Risk / Trade</span>
+          <span id="riskValLabel" class="mono text-sm text-blue-400 font-bold">1.0%</span>
+        </div>
+        <input id="riskSlider" type="range" min="0.5" max="2.0" step="0.25" value="1.0" class="w-full accent-blue-500" />
+        <p class="text-[11px] text-slate-400">Preview portfolio heat cap: <span id="heatCapLabel" class="mono text-slate-200">5.0%</span> (read-only preview)</p>
+      </div>
+
+      <!-- Full-width Settings Rows (like BHIM bottom list) -->
+      <div class="space-y-2">
+        <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" class="menu-row">
+          <div>
+            <p class="text-xs font-bold text-slate-100">📈 TradingView Charts</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Live NSE charts directly open karein</p>
+          </div>
+          <span class="text-slate-500 font-bold">›</span>
+        </a>
+        <a href="https://angelone.onelink.me/" target="_blank" rel="noopener noreferrer" class="menu-row">
+          <div>
+            <p class="text-xs font-bold text-slate-100">🏦 Angel One App</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Verified deep link · real orders manual only</p>
+          </div>
+          <span class="text-slate-500 font-bold">›</span>
+        </a>
+        <div class="menu-row">
+          <div>
+            <p class="text-xs font-bold text-slate-100">🔒 Safety &amp; Broker Lock</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Hard-locked <span class="mono">READ_ONLY = True</span> · zero auto real orders</p>
+          </div>
+          <span class="pill text-[10px] bg-emerald-500/15 text-emerald-400">ON</span>
+        </div>
+        <div class="menu-row">
+          <div>
+            <p class="text-xs font-bold text-slate-100">🛡️ Sample-Size Guard</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">6 / 20 closed trades · Feb 2027 paper test</p>
+          </div>
+          <span class="mono text-xs text-blue-400 font-bold">30%</span>
+        </div>
+      </div>
+
+      <div class="pt-2 text-center text-[11px] text-slate-500">
+        Maddy AI · Companion PWA · <span class="mono">₹0/month</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="app-shell">
+    <!-- Top App Header -->
+    <header class="sticky top-0 z-30 px-4 pt-3.5 pb-3" style="background: rgba(7,11,20,0.92); backdrop-filter: blur(12px); border-bottom: 1px solid #162238;">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button id="openDrawerBtn" aria-label="Open Maddy AI menu" title="Tap M logo for menu" class="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-sm text-white shrink-0 active:scale-90 transition cursor-pointer" style="background: linear-gradient(135deg, #2563eb, #0ea5e9); box-shadow: 0 4px 14px rgba(37,99,235,0.38);">
+            M
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h1 class="text-base font-extrabold tracking-tight truncate">Maddy AI</h1>
+              <span class="pill text-[10px]" style="background: rgba(34,197,94,0.14); color: #4ade80; border: 1px solid rgba(34,197,94,0.25);">READ-ONLY</span>
+            </div>
+            <p id="hdrSubtitle" class="text-[11px] text-slate-400 truncate">Companion PWA · Dec 25 Snapshot</p>
+          </div>
+        </div>
+        <button id="refreshBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-200 border border-slate-700 bg-slate-900/90 active:scale-95 transition">
+          ↻ Sync
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scroll Area -->
+    <main class="flex-1 px-4 pt-4 pb-28 space-y-4">
+
+      <!-- TAB 1: HOME -->
+      <section id="tab-home" class="tab-panel active space-y-4">
+        <!-- Hero Paper Summary -->
+        <div class="glass-card p-4 relative overflow-hidden">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Closed Paper P&amp;L (6 Trades)</p>
+              <p class="mono text-3xl font-extrabold mt-1 text-rose-400">-₹3,313.14</p>
+              <p class="text-xs text-slate-400 mt-1">Unrealized Open: <span class="mono text-rose-300 font-semibold">-₹946.20</span> · Charges: <span class="mono text-slate-300">₹304.35</span></p>
+            </div>
+            <div class="text-right shrink-0">
+              <span class="pill" style="background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3);">
+                Paper Test
+              </span>
+              <p class="mono text-xs text-slate-400 mt-2">WR 16.7%</p>
+            </div>
+          </div>
+
+          <!-- Sample Size Guard Progress -->
+          <div class="mt-4 pt-3 border-t border-slate-800/80">
+            <div class="flex items-center justify-between text-[11px] mb-1.5">
+              <span class="text-slate-300 font-semibold">🛡️ Sample-Size Guard</span>
+              <span class="mono text-blue-400 font-semibold">6 / 20 trades</span>
+            </div>
+            <div class="range-track">
+              <div class="range-fill" style="width: 30%; background: linear-gradient(90deg, #3b82f6, #0ea5e9);"></div>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1.5">20–30 closed trades se pehle strategy rules lock rahenge.</p>
+          </div>
+        </div>
+
+        <!-- Quick KPI Row -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="glass-card p-3">
+            <p class="text-[10px] text-slate-400 font-semibold uppercase">Open</p>
+            <p class="mono text-lg font-bold mt-0.5">2</p>
+            <p class="text-[10px] text-amber-400 mt-0.5">1 near SL</p>
+          </div>
+          <div class="glass-card p-3">
+            <p class="text-[10px] text-slate-400 font-semibold uppercase">Weak Sector</p>
+            <p class="text-sm font-bold mt-1 text-rose-300 truncate">Auto</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">2 SL hits</p>
+          </div>
+          <div class="glass-card p-3">
+            <p class="text-[10px] text-slate-400 font-semibold uppercase">Live Mode</p>
+            <p class="text-sm font-bold mt-1 text-emerald-400">Paper</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">3:10 PM scan</p>
+          </div>
+        </div>
+
+        <!-- Trade P&L Chart -->
+        <div class="glass-card p-4">
+          <div class="flex items-center justify-between mb-2">
+            <div>
+              <h2 class="text-sm font-bold">Visible SL Autopsy Losses</h2>
+              <p class="text-[11px] text-slate-400">Exact net P&amp;L from Trade Brain snapshot</p>
+            </div>
+            <span class="text-[11px] mono text-slate-400">₹ INR</span>
+          </div>
+          <div class="relative h-44">
+            <canvas id="lossChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Open Positions Quick Preview -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between px-0.5">
+            <h2 class="text-sm font-bold">Live Open Positions</h2>
+            <button data-goto="positions" class="text-xs font-semibold text-blue-400">View all →</button>
+          </div>
+          <div id="homeOpenPreview" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SIGNALS (5-Guard Simulator) -->
+      <section id="tab-signals" class="tab-panel space-y-4">
+        <div class="glass-card p-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold">5-Guard Auto Paper Buy</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Toggle karke dekhein kab 3:10 PM IST bot buy karega</p>
+            </div>
+            <span id="guardVerdictBadge" class="pill">CHECK</span>
+          </div>
+
+          <div id="guardVerdictBox" class="mt-3 p-3 rounded-xl border text-xs leading-relaxed"></div>
+
+          <div id="guardList" class="mt-3 space-y-2"></div>
+        </div>
+
+        <div class="glass-card p-4 space-y-2">
+          <h3 class="text-sm font-bold">GitHub Pages Auto-Feed</h3>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Jab is PWA ko repo ke <span class="mono text-slate-200">docs/</span> folder mein host karenge, ye seedha <span class="mono text-slate-200">docs/latest_scan.json</span> padhega jo GitHub Actions har Mon–Fri <span class="mono text-slate-200">3:10 PM IST</span> pe update karta hai. Hosting cost: <span class="text-emerald-400 font-semibold">₹0/month</span>.
+          </p>
+          <p class="text-[11px] text-slate-500">Preview note: Yahan live server connect nahi hai; numbers aapke Dec 25 screenshot se hain.</p>
+        </div>
+      </section>
+
+      <!-- TAB 3: POSITIONS -->
+      <section id="tab-positions" class="tab-panel space-y-3.5">
+        <div class="flex items-center justify-between px-0.5">
+          <div>
+            <h2 class="text-base font-bold">Open Paper Positions (2)</h2>
+            <p class="text-[11px] text-slate-400">One-tap TradingView &amp; Angel One deep links</p>
+          </div>
+          <span class="mono text-xs font-semibold text-rose-400">-₹946.20</span>
+        </div>
+
+        <div id="positionsContainer" class="space-y-3"></div>
+      </section>
+
+      <!-- TAB 4: TRADE BRAIN -->
+      <section id="tab-brain" class="tab-panel space-y-4">
+        <div class="glass-card p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold">🧠 Trade Brain</h2>
+            <span class="pill" style="background: rgba(59,130,246,0.14); color: #60a5fa; border: 1px solid rgba(59,130,246,0.3);">Observer</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            SL, TP, aur strategy math ko kabhi override nahi karta — sirf open trades ki health aur closed SL ka asli reason batata hai.
+          </p>
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
+              <p class="text-[10px] text-slate-400 uppercase font-semibold">Closed Summary</p>
+              <p class="mono text-sm font-bold mt-0.5">6 trades · 16.7% WR</p>
+              <p class="mono text-[11px] text-rose-400 mt-0.5">Net -₹3,313.14</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
+              <p class="text-[10px] text-slate-400 uppercase font-semibold">Weakest Sector</p>
+              <p class="text-sm font-bold mt-0.5 text-rose-300">Auto (2 SL)</p>
+              <p class="mono text-[11px] text-rose-400 mt-0.5">Net -₹1,698.96</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filter Chips -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1">
+          <button class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold border transition shrink-0" data-filter="all">All (3)</button>
+          <button class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold border transition shrink-0" data-filter="Stock/Sector Weak">Stock/Sector Weak (2)</button>
+          <button class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold border transition shrink-0" data-filter="Macro Drag">Macro Drag (1)</button>
+        </div>
+
+        <!-- Autopsy Cards -->
+        <div id="autopsyList" class="space-y-2.5"></div>
+      </section>
+    </main>
+
+    <!-- Bottom App Navigation -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <div class="flex items-center gap-1">
+        <button class="nav-btn active" data-tab="home">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+          <span>Home</span>
+        </button>
+        <button class="nav-btn" data-tab="signals">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v6c0 5.5 3.8 8.7 9 9 5.2-.3 9-3.5 9-9V7l-9-5Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Guards</span>
+        </button>
+        <button class="nav-btn" data-tab="positions">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg>
+          <span>Positions</span>
+        </button>
+        <button class="nav-btn" data-tab="brain">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M9.5 15a3.5 3.5 0 0 0 5 0"/></svg>
+          <span>Brain</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <script>
+    // Grounded exclusively in user's Dec 25, 2026 live Trade Brain screenshots
+    const OPEN_POSITIONS = [
+      {
+        ticker: "SUNPHARMA.NS",
+        symbol: "SUNPHARMA",
+        setup: "Balanced",
+        sector: "Pharma",
+        qty: 9,
+        ltp: 2130.50,
+        entry: 2170.80,
+        sl: 2073.64,
+        tp: 2384.55,
+        pnl: -362.70,
+        pnlPct: -1.86,
+        rMult: "-0.41R",
+        days: "7d",
+        slDist: "2.7%",
+        health: "healthy",
+        healthText: "Trend & SL healthy"
+      },
+      {
+        ticker: "HAL.NS",
+        symbol: "HAL",
+        setup: "Balanced",
+        sector: "Defence",
+        qty: 3,
+        ltp: 5678.00,
+        entry: 5872.50,
+        sl: 5577.21,
+        tp: 6522.13,
+        pnl: -583.50,
+        pnlPct: -3.31,
+        rMult: "-0.66R",
+        days: "4d",
+        slDist: "1.8%",
+        health: "watch",
+        healthText: "Near SL (1.8% away)"
+      }
+    ];
+
+    const AUTOPSIES = [
+      {
+        ticker: "HCLTECH.NS",
+        date: "18/12/2026 20:00",
+        net: -1041.12,
+        category: "Stock/Sector Weak",
+        detail: "Stock/Sector Weak (-3.6% vs Nifty)",
+        note: "Market se zyada ye stock/sector gira — relative strength exit ke time toot chuki thi."
+      },
+      {
+        ticker: "MARUTI.NS",
+        date: "24/12/2026 15:30",
+        net: -829.69,
+        category: "Macro Drag",
+        detail: "Macro Drag (Nifty -2.0%)",
+        note: "Nifty weak hone ki wajah se stock drag hua — individual setup se zyada market trend ka asar tha."
+      },
+      {
+        ticker: "ULTRACEMCO.NS",
+        date: "03/12/2026 18:53",
+        net: -619.23,
+        category: "Stock/Sector Weak",
+        detail: "Stock/Sector Weak (-7.9% vs Nifty)",
+        note: "Market se zyada ye stock/sector gira — relative strength exit ke time toot chuki thi."
+      }
+    ];
+
+    const GUARDS_STATE = [
+      { id: "regime", label: "Nifty Regime BULLISH", desc: "Bearish market mein naye BUY block rehte hain.", pass: true },
+      { id: "mmi", label: "MMI < 80", desc: "Extreme Greed (80+) pe entry rookta hai.", pass: true },
+      { id: "earnings", label: "No Earnings Warning", desc: "Agle 10 din mein company results na hon.", pass: true },
+      { id: "risk", label: "Institutional Risk Gate", desc: "5% Heat · 30% Sector · 0.80 Correlation · DD Guard.", pass: true },
+      { id: "cash", label: "Free Cash Available", desc: "Realized + remaining cash mein poori qty ka paisa ho.", pass: true }
+    ];
+
+    let currentFilter = "all";
+    let lossChartInstance = null;
+
+    function fmtINR(v) {
+      const sign = v < 0 ? "-" : "";
+      const abs = Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return `${sign}₹${abs}`;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+      const panel = document.getElementById(`tab-${tabId}`);
+      const btn = document.querySelector(`.nav-btn[data-tab="${tabId}"]`);
+      if (panel) panel.classList.add("active");
+      if (btn) btn.classList.add("active");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (tabId === "home" && lossChartInstance) {
+        lossChartInstance.resize();
+      }
+    }
+
+    function renderHomePreview() {
+      const wrap = document.getElementById("homeOpenPreview");
+      wrap.innerHTML = OPEN_POSITIONS.map(p => {
+        const badgeBg = p.health === "healthy" ? "rgba(34,197,94,0.14)" : "rgba(245,158,11,0.16)";
+        const badgeCol = p.health === "healthy" ? "#4ade80" : "#fbbf24";
+        return `
+          <button data-goto="positions" class="w-full text-left glass-card p-3.5 flex items-center justify-between gap-2 active:scale-[0.99] transition">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm">${p.ticker}</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background:${badgeBg};color:${badgeCol};">${p.health === "healthy" ? "Healthy" : "Near SL"}</span>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-0.5">${p.sector} · ${p.days} · SL ${p.slDist} door</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="mono text-sm font-bold text-rose-400">${fmtINR(p.pnl)}</p>
+              <p class="mono text-[11px] text-slate-400">${p.rMult}</p>
+            </div>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderPositions() {
+      const wrap = document.getElementById("positionsContainer");
+      wrap.innerHTML = OPEN_POSITIONS.map(p => {
+        const pctFromSL = Math.max(0, Math.min(100, ((p.ltp - p.sl) / (p.tp - p.sl)) * 100));
+        const borderAccent = p.health === "healthy" ? "#22c55e" : "#f59e0b";
+        const barColor = p.health === "healthy" ? "linear-gradient(90deg, #ef4444, #22c55e)" : "linear-gradient(90deg, #ef4444, #f59e0b)";
+        return `
+          <div class="glass-card p-4 space-y-3" style="border-left: 3px solid ${borderAccent};">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-base font-extrabold">${p.ticker}</span>
+                  <span class="pill text-[10px]" style="background: rgba(59,130,246,0.16); color: #93c5fd;">${p.setup}</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">${p.sector} · Qty ${p.qty} · Held ${p.days}</p>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="mono text-sm font-bold text-rose-400">${fmtINR(p.pnl)}</p>
+                <p class="mono text-[11px] text-rose-300">${p.pnlPct.toFixed(2)}% · ${p.rMult}</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-900/75 rounded-xl p-2.5 border border-slate-800/80">
+              <div>
+                <p class="text-[10px] text-slate-400 uppercase">SL</p>
+                <p class="mono text-xs font-semibold text-rose-400 mt-0.5">₹${p.sl.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</p>
+              </div>
+              <div>
+                <p class="text-[10px] text-slate-400 uppercase">LTP</p>
+                <p class="mono text-xs font-bold text-white mt-0.5">₹${p.ltp.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</p>
+              </div>
+              <div>
+                <p class="text-[10px] text-slate-400 uppercase">TP</p>
+                <p class="mono text-xs font-semibold text-emerald-400 mt-0.5">₹${p.tp.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</p>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+                <span>SL Door: <strong class="mono text-slate-200">${p.slDist}</strong></span>
+                <span style="color:${borderAccent}; font-weight:600;">${p.healthText}</span>
+              </div>
+              <div class="range-track">
+                <div class="range-fill" style="width:${pctFromSL.toFixed(1)}%; background:${barColor};"></div>
+              </div>
+              <p class="text-[10px] text-slate-500 mt-1 mono">Entry: ₹${p.entry.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-0.5">
+              <a href="https://www.tradingview.com/chart/?symbol=NSE:${p.symbol}" target="_blank" rel="noopener noreferrer"
+                 class="py-2 rounded-xl text-center text-xs font-semibold text-slate-100 border border-slate-700 bg-slate-800/80 active:scale-[0.98] transition">
+                📈 TradingView
+              </a>
+              <a href="https://angelone.onelink.me/" target="_blank" rel="noopener noreferrer"
+                 class="py-2 rounded-xl text-center text-xs font-semibold text-blue-100 border border-blue-500/40 bg-blue-600/20 active:scale-[0.98] transition">
+                🏦 Angel One
+              </a>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderGuards() {
+      const list = document.getElementById("guardList");
+      const allPass = GUARDS_STATE.every(g => g.pass);
+      const badge = document.getElementById("guardVerdictBadge");
+      const box = document.getElementById("guardVerdictBox");
+
+      if (allPass) {
+        badge.textContent = "AUTO BUY ON";
+        badge.style.background = "rgba(34,197,94,0.16)";
+        badge.style.color = "#4ade80";
+        badge.style.border = "1px solid rgba(34,197,94,0.35)";
+        box.style.background = "rgba(34,197,94,0.08)";
+        box.style.borderColor = "rgba(34,197,94,0.28)";
+        box.innerHTML = `<strong class="text-emerald-400">Saare 5 Guards PASS:</strong> Mon–Fri 3:10 PM IST pe agar koi <span class="mono">READY</span> signal mile, to bot <strong>paper buy</strong> karke GitHub Cloud mein save karega aur Telegram bhejega.`;
+      } else {
+        const failed = GUARDS_STATE.filter(g => !g.pass).map(g => g.label).join(", ");
+        badge.textContent = "BLOCKED";
+        badge.style.background = "rgba(239,68,68,0.16)";
+        badge.style.color = "#f87171";
+        badge.style.border = "1px solid rgba(239,68,68,0.35)";
+        box.style.background = "rgba(239,68,68,0.08)";
+        box.style.borderColor = "rgba(239,68,68,0.28)";
+        box.innerHTML = `<strong class="text-rose-400">Auto Paper Buy PAUSED:</strong> Block reason — ${failed}. Aapka capital/paper equity safe rahega.`;
+      }
+
+      list.innerHTML = GUARDS_STATE.map(g => `
+        <button data-guard="${g.id}" class="w-full text-left p-3 rounded-xl border transition flex items-center justify-between gap-3 ${g.pass ? 'bg-slate-900/75 border-slate-800' : 'bg-rose-950/25 border-rose-500/40'}">
+          <div class="min-w-0">
+            <p class="text-xs font-bold ${g.pass ? 'text-slate-100' : 'text-rose-300'}">${g.label}</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">${g.desc}</p>
+          </div>
+          <span class="pill shrink-0 ${g.pass ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/20 text-rose-300'}">
+            ${g.pass ? "PASS" : "FAIL"}
+          </span>
+        </button>
+      `).join("");
+    }
+
+    function renderAutopsies() {
+      document.querySelectorAll(".filter-chip").forEach(btn => {
+        const active = btn.dataset.filter === currentFilter;
+        btn.style.background = active ? "rgba(59,130,246,0.2)" : "rgba(15,23,42,0.85)";
+        btn.style.borderColor = active ? "#3b82f6" : "#1e2d48";
+        btn.style.color = active ? "#93c5fd" : "#94a3b8";
+      });
+
+      const items = currentFilter === "all" ? AUTOPSIES : AUTOPSIES.filter(a => a.category === currentFilter);
+      const wrap = document.getElementById("autopsyList");
+      wrap.innerHTML = items.map(a => {
+        const isMacro = a.category === "Macro Drag";
+        return `
+          <div class="glass-card p-3.5 space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p class="text-sm font-bold">${a.ticker}</p>
+                <p class="mono text-[10px] text-slate-400">${a.date}</p>
+              </div>
+              <span class="mono text-sm font-bold text-rose-400 shrink-0">${fmtINR(a.net)}</span>
+            </div>
+            <span class="pill text-[10px]" style="background:${isMacro ? 'rgba(245,158,11,0.16)' : 'rgba(239,68,68,0.16)'}; color:${isMacro ? '#fbbf24' : '#f87171'};">
+              ${a.detail}
+            </span>
+            <p class="text-xs text-slate-300 leading-relaxed pt-0.5">${a.note}</p>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function initLossChart() {
+      const ctx = document.getElementById("lossChart");
+      if (!ctx || typeof Chart === "undefined") return;
+      lossChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: ["HCLTECH", "MARUTI", "ULTRACEMCO"],
+          datasets: [{
+            label: "Net P&L (₹)",
+            data: [-1041.12, -829.69, -619.23],
+            backgroundColor: ["#ef4444", "#f59e0b", "#fb7185"],
+            borderRadius: 8,
+            maxBarThickness: 44
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (c) => ` ${fmtINR(c.parsed.y)}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: "#cbd5e1", font: { size: 11, weight: "600" } }
+            },
+            y: {
+              grid: { color: "rgba(148,163,184,0.12)" },
+              ticks: {
+                color: "#94a3b8",
+                font: { size: 10 },
+                callback: (v) => `₹${v}`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // Event delegation
+    document.addEventListener("click", (e) => {
+      const navBtn = e.target.closest(".nav-btn");
+      if (navBtn) { switchTab(navBtn.dataset.tab); return; }
+
+      const gotoBtn = e.target.closest("[data-goto]");
+      if (gotoBtn) { switchTab(gotoBtn.dataset.goto); return; }
+
+      const guardBtn = e.target.closest("[data-guard]");
+      if (guardBtn) {
+        const g = GUARDS_STATE.find(x => x.id === guardBtn.dataset.guard);
+        if (g) {
+          g.pass = !g.pass;
+          renderGuards();
+          showToast(`${g.label}: ${g.pass ? "PASS" : "FAIL"}`);
+        }
+        return;
+      }
+
+      const chip = e.target.closest(".filter-chip");
+      if (chip) {
+        currentFilter = chip.dataset.filter;
+        renderAutopsies();
+      }
+    });
+
+    async function tryLoadLatestJson(manual = false) {
+      const sub = document.getElementById("hdrSubtitle");
+      const modeDesc = document.getElementById("dataModeDesc");
+      try {
+        const res = await fetch(`./latest_scan.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        const ts = payload.updated_at || payload.timestamp || payload.generated_at || "Live";
+        if (sub) sub.textContent = `Live JSON · ${ts}`;
+        if (modeDesc) modeDesc.textContent = `GitHub Pages (${ts})`;
+        if (Array.isArray(payload.open_positions) && payload.open_positions.length) {
+          OPEN_POSITIONS.length = 0;
+          payload.open_positions.forEach(p => OPEN_POSITIONS.push(p));
+          renderHomePreview();
+          renderPositions();
+        }
+        if (Array.isArray(payload.autopsies) && payload.autopsies.length) {
+          AUTOPSIES.length = 0;
+          payload.autopsies.forEach(a => AUTOPSIES.push(a));
+          renderAutopsies();
+        }
+        if (manual) showToast("Synced from latest_scan.json");
+      } catch (_err) {
+        if (sub) sub.textContent = "Companion PWA · Dec 25 Snapshot";
+        if (manual) showToast("Using saved Dec 25 snapshot");
+      }
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", () => {
+      tryLoadLatestJson(true);
+    });
+
+    // Drawer (>> menu) controls
+    const sideDrawer = document.getElementById("sideDrawer");
+    function setDrawer(open) {
+      sideDrawer.classList.toggle("open", open);
+      document.body.style.overflow = open ? "hidden" : "";
+    }
+    document.getElementById("openDrawerBtn").addEventListener("click", () => setDrawer(true));
+    document.getElementById("closeDrawerBtn").addEventListener("click", () => setDrawer(false));
+
+    document.querySelectorAll("[data-drawer-goto]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        switchTab(btn.dataset.drawerGoto);
+        setDrawer(false);
+      });
+    });
+
+    document.querySelectorAll("[data-market]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-market]").forEach(b => {
+          b.className = "flex-1 py-1.5 rounded-lg font-semibold border border-slate-700 bg-slate-800/70 text-slate-300";
+        });
+        btn.className = "flex-1 py-1.5 rounded-lg font-semibold border border-blue-500 bg-blue-500/20 text-blue-300";
+        showToast(`Market Mode: ${btn.dataset.market} (preview)`);
+      });
+    });
+
+    document.getElementById("riskSlider").addEventListener("input", (e) => {
+      const r = parseFloat(e.target.value);
+      const heat = Math.min(10, Math.max(5, r * 4));
+      document.getElementById("riskValLabel").textContent = `${r.toFixed(2).replace(/\.00$/, ".0")}%`;
+      document.getElementById("heatCapLabel").textContent = `${heat.toFixed(1)}%`;
+    });
+
+    let isDemoSnapshot = false;
+    document.getElementById("demoToggleBtn").addEventListener("click", (e) => {
+      isDemoSnapshot = !isDemoSnapshot;
+      const btn = e.currentTarget;
+      const desc = document.getElementById("dataModeDesc");
+      if (isDemoSnapshot) {
+        btn.textContent = "Demo";
+        btn.className = "px-2.5 py-1.5 rounded-lg font-semibold border border-amber-500/40 bg-amber-500/15 text-amber-300";
+        desc.textContent = "Offline Demo Label";
+        showToast("Demo mode preview ON");
+      } else {
+        btn.textContent = "Snapshot";
+        btn.className = "px-2.5 py-1.5 rounded-lg font-semibold border border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+        desc.textContent = "Dec 25 Live Snapshot";
+        showToast("Live snapshot mode active");
+      }
+    });
+
+    // Init
+    renderHomePreview();
+    renderPositions();
+    renderGuards();
+    renderAutopsies();
+    initLossChart();
+    tryLoadLatestJson(false);
+  </script>
+</body>
+</html>
