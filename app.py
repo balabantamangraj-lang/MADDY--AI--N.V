@@ -396,131 +396,155 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;600;700;800&display=swap');
-      /* v2.2 Terminal Monospace Typewriter Font (protects Streamlit Material Icons!) */
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
+
+      /* Clean Modern Fintech Typography (Inter UI + JetBrains Mono numbers) */
       .stApp, p, h1, h2, h3, h4, h5, h6, input, select, textarea, label,
-      div[data-testid="stMetricValue"], div[data-testid="stMetricLabel"],
+      div[data-testid="stMetricLabel"],
       div[data-testid="stMarkdownContainer"] p,
       div[data-testid="stMarkdownContainer"] li,
-      div[data-testid="stCaptionContainer"] {
-        font-family: 'JetBrains Mono', 'Inter', monospace !important;
+      div[data-testid="stCaptionContainer"],
+      button {
+        font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
       }
+      div[data-testid="stMetricValue"], code, pre {
+        font-family: 'JetBrains Mono', ui-monospace, monospace !important;
+      }
+      /* Protect Streamlit Material Symbols / Icons */
       [data-testid="stIconMaterial"], .material-icons, .material-symbols-rounded,
       span[class*="material"] {
         font-family: "Material Symbols Rounded", "Material Icons" !important;
       }
-      /* Royal Sapphire Frosted Glass Theme */
+
+      /* Full-Screen Clean Dark Theme (BHIM / Modern Fintech Style) */
       .stApp {
-        background: radial-gradient(circle at 18% 8%, rgba(37, 99, 235, 0.22) 0%, rgba(11, 18, 33, 0.96) 42%, #060B16 100%) !important;
-        color: #E6EDF7 !important;
+        background: #070B14 !important;
+        color: #F1F5F9 !important;
+      }
+      footer, #MainMenu, div[data-testid="stDecoration"] {
+        display: none !important;
+      }
+      header[data-testid="stHeader"] {
+        background: rgba(7, 11, 20, 0.90) !important;
+        backdrop-filter: blur(10px) !important;
+        -webkit-backdrop-filter: blur(10px) !important;
       }
       section[data-testid="stSidebar"] {
-        background: linear-gradient(180deg, rgba(11, 20, 38, 0.94) 0%, rgba(6, 11, 22, 0.98) 100%) !important;
-        border-right: 1px solid rgba(59, 130, 246, 0.25) !important;
+        background: #0B1220 !important;
+        border-right: 1px solid #1E2D48 !important;
       }
-      .block-container { padding-top: 3.5rem !important; padding-bottom: 5.5rem !important; }
-      /* v2.1 Sticky Bottom Navigation Bar (Mobile App Feel) */
+      .block-container {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-top: 2.8rem !important;
+        padding-bottom: 5.5rem !important;
+        padding-left: max(0.85rem, env(safe-area-inset-left)) !important;
+        padding-right: max(0.85rem, env(safe-area-inset-right)) !important;
+      }
+
+      /* Clean Sticky Bottom Navigation Bar (Full-Width App Feel) */
       div[data-testid="stTabs"] > div:first-child {
-          position: fixed !important;
-          bottom: 0 !important;
-          left: 0 !important;
-          right: 0 !important;
-          z-index: 999 !important;
-          background: rgba(7, 12, 23, 0.96) !important;
-          border-top: 1px solid rgba(59, 130, 246, 0.28) !important;
-          padding: 6px 8px calc(8px + env(safe-area-inset-bottom)) 8px !important;
-          box-shadow: 0 -8px 24px rgba(2, 6, 23, 0.65) !important;
+        position: fixed !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        z-index: 999 !important;
+        background: rgba(8, 13, 24, 0.95) !important;
+        backdrop-filter: blur(14px) !important;
+        -webkit-backdrop-filter: blur(14px) !important;
+        border-top: 1px solid #1E2D48 !important;
+        padding: 6px 8px calc(8px + env(safe-area-inset-bottom)) 8px !important;
+        box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.45) !important;
       }
       div[data-testid="stTabs"] [role="tablist"] {
-          display: flex !important;
-          justify-content: space-around !important;
-          overflow-x: auto !important;
-          gap: 4px !important;
-          scrollbar-width: none !important;
-          border-bottom: none !important;
+        display: flex !important;
+        justify-content: space-around !important;
+        overflow-x: auto !important;
+        gap: 4px !important;
+        scrollbar-width: none !important;
+        border-bottom: none !important;
       }
       div[data-testid="stTabs"] [role="tablist"]::-webkit-scrollbar { display: none !important; }
-      div[data-testid="stTabs"] button[role="tab"] {
-          padding: 6px 10px !important;
-          border-radius: 10px !important;
-          font-size: 11.5px !important;
-          font-weight: 600 !important;
-          white-space: nowrap !important;
-          color: #94A3B8 !important;
-          background: transparent !important;
-          border: 1px solid transparent !important;
-          margin: 0 !important;
+      div[data-testid="stTabs"] button[role="tab"],
+      button[data-baseweb="tab"] {
+        padding: 7px 11px !important;
+        border-radius: 12px !important;
+        font-size: 11.5px !important;
+        font-weight: 600 !important;
+        white-space: nowrap !important;
+        color: #94A3B8 !important;
+        background: transparent !important;
+        border: 1px solid transparent !important;
+        margin: 0 !important;
+        transition: all 0.16s ease !important;
       }
-      div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
-          color: #60A5FA !important;
-          background: rgba(37, 99, 235, 0.18) !important;
-          border: 1px solid rgba(59, 130, 246, 0.45) !important;
+      div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
+      button[data-baseweb="tab"][aria-selected="true"] {
+        color: #60A5FA !important;
+        background: rgba(59, 130, 246, 0.16) !important;
+        border: 1px solid rgba(59, 130, 246, 0.32) !important;
       }
-      div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
-          display: none !important;
-      }
+      div[data-testid="stTabs"] [data-baseweb="tab-highlight"],
       div[data-testid="stTabs"] [data-baseweb="tab-border"] {
-          display: none !important;
+        display: none !important;
       }
 
-      /* Frosted Glass Metric Cards */
+      /* Crisp Matte KPI Metric Cards */
       div[data-testid="stMetric"] {
-        background: linear-gradient(135deg, rgba(23, 37, 68, 0.58) 0%, rgba(11, 18, 36, 0.72) 100%) !important;
-        border: 1px solid rgba(59, 130, 246, 0.30) !important;
-        border-radius: 14px !important;
-        padding: 12px 15px !important;
-        box-shadow: 0 8px 24px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.14);
+        background: linear-gradient(180deg, #131D30 0%, #0F1727 100%) !important;
+        border: 1px solid #1E2D48 !important;
+        border-radius: 16px !important;
+        padding: 13px 14px !important;
+        box-shadow: none !important;
       }
-      div[data-testid="stMetricLabel"] { color: #94A3B8 !important; font-weight: 600 !important; }
-      div[data-testid="stMetricValue"] { color: #F8FAFC !important; font-weight: 700 !important; font-size: clamp(1.05rem, 4.2vw, 1.55rem) !important; } div[data-testid="stMetricValue"] > div { overflow: visible !important; text-overflow: clip !important; }
+      div[data-testid="stMetricLabel"] {
+        color: #94A3B8 !important;
+        font-weight: 600 !important;
+        font-size: 11.5px !important;
+      }
+      div[data-testid="stMetricValue"] {
+        color: #F8FAFC !important;
+        font-weight: 700 !important;
+        font-size: clamp(1.05rem, 4.2vw, 1.45rem) !important;
+      }
+      div[data-testid="stMetricValue"] > div {
+        overflow: visible !important;
+        text-overflow: clip !important;
+      }
 
-      /* Frosted Glass Bordered Containers & Expanders */
+      /* Clean Rounded Cards & Expanders */
       div[data-testid="stVerticalBlockBorderWrapper"] {
-        background: linear-gradient(145deg, rgba(18, 31, 58, 0.52) 0%, rgba(10, 17, 34, 0.68) 100%) !important;
-        border: 1px solid rgba(59, 130, 246, 0.26) !important;
-        border-radius: 14px !important;
-        box-shadow: 0 6px 20px rgba(2, 6, 23, 0.38), inset 0 1px 0 rgba(147, 197, 253, 0.10);
+        background: #101827 !important;
+        border: 1px solid #1E2D48 !important;
+        border-radius: 16px !important;
+        box-shadow: none !important;
       }
       details[data-testid="stExpander"] {
-        background: rgba(15, 26, 48, 0.58) !important;
-        border: 1px solid rgba(59, 130, 246, 0.26) !important;
-        border-radius: 12px !important;
+        background: #101827 !important;
+        border: 1px solid #1E2D48 !important;
+        border-radius: 14px !important;
       }
 
-      /* Sleek Royal Sapphire Glass Buttons */
+      /* Clean Pill-Rounded Buttons */
       .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
-        background: linear-gradient(135deg, rgba(37, 99, 235, 0.22) 0%, rgba(15, 28, 56, 0.78) 100%) !important;
-        border: 1px solid rgba(59, 130, 246, 0.42) !important;
-        color: #E6EDF7 !important;
-        border-radius: 10px !important;
+        background: #152138 !important;
+        border: 1px solid #283A5C !important;
+        color: #F1F5F9 !important;
+        border-radius: 12px !important;
         font-weight: 600 !important;
-        transition: all 0.2s ease !important;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35), inset 0 1px 0 rgba(147, 197, 253, 0.15);
+        transition: all 0.16s ease !important;
+        box-shadow: none !important;
       }
       .stButton > button:hover, .stFormSubmitButton > button:hover, .stDownloadButton > button:hover {
-        border-color: #60A5FA !important;
-        background: linear-gradient(135deg, rgba(59, 130, 246, 0.42) 0%, rgba(29, 78, 216, 0.55) 100%) !important;
-        box-shadow: 0 0 16px rgba(59, 130, 246, 0.38) !important;
+        border-color: #3B82F6 !important;
+        background: rgba(59, 130, 246, 0.22) !important;
       }
       .stButton > button:disabled, .stFormSubmitButton > button:disabled, .stDownloadButton > button:disabled {
         opacity: 0.35 !important;
-        background: rgba(15, 23, 42, 0.45) !important;
-        border-color: rgba(148, 163, 184, 0.20) !important;
+        background: #0F172A !important;
+        border-color: #1E293B !important;
         color: #64748B !important;
-        box-shadow: none !important;
         cursor: not-allowed !important;
-      }
-
-      /* Glowing Sapphire Navigation Tabs */
-      button[data-baseweb="tab"] {
-        color: #94A3B8 !important;
-        font-weight: 600 !important;
-        border-radius: 8px 8px 0 0 !important;
-      }
-      button[data-baseweb="tab"][aria-selected="true"] {
-        color: #60A5FA !important;
-        background: rgba(59, 130, 246, 0.12) !important;
-        border-bottom: 2px solid #3B82F6 !important;
       }
     </style>
     """,
