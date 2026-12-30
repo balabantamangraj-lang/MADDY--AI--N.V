@@ -12,7 +12,7 @@ on:
     - cron: "15 10 * * 1-5"
     # Sunday 04:30 UTC = 10:00 AM IST (Sunday Weekly Performance Telegram Card)
     - cron: "30 4 * * 0"
-    # 1st of every month 03:45 UTC = 09:15 AM IST (Top-5 Momentum Monthly Rebalance Alert)
+    # 1st of every month 03:45 UTC = 09:15 AM IST (Top-5 Momentum Auto Paper Sell + Buy Rebalance)
     - cron: "45 3 1 * *"
   workflow_dispatch:
     inputs:
@@ -22,6 +22,10 @@ on:
         default: "daily_full"
       auto_paper_buy:
         description: "Enable 5-Guard Auto Paper Buy (true/false)"
+        required: false
+        default: "true"
+      auto_rebalance_paper:
+        description: "Enable Monthly Top-5 Auto Paper Sell + Buy Rebalance (true/false)"
         required: false
         default: "true"
 
@@ -49,8 +53,13 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPO: ${{ github.repository }}
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
           MADDY_RUN_MODE: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.run_mode || 'daily_full') || (github.event.schedule == '45 3 1 * *' && 'monthly_rebalance' || (github.event.schedule == '30 4 * * 0' && 'weekly_report' || (github.event.schedule == '40 9 * * 1-5' && 'daily_full' || 'gtt_only'))) }}
           MADDY_AUTO_PAPER_BUY: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.auto_paper_buy || 'true') || 'true' }}
+          MADDY_AUTO_REBALANCE_PAPER: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.auto_rebalance_paper || 'true') || 'true' }}
           MADDY_CAPITAL: "100000"
           MADDY_SL_MULT: "2.0"
           MADDY_TP_MULT: "3.5"
