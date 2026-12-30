@@ -6,7 +6,7 @@ Runs via GitHub Actions (100% Free) or exact-time webhook trigger (cron-job.org)
 - MADDY_RUN_MODE=gtt_only      : Market-hours Auto-GTT SL/TP + Trailing SL monitor (silent unless triggered).
 - MADDY_RUN_MODE=daily_full    : GTT check + full NSE READY scan + MMI + Earnings Warning + 5-Guard Auto Paper Buy.
 - MADDY_RUN_MODE=weekly_report     : Sunday 10:00 AM IST Weekly Portfolio Performance Telegram Card.
-- MADDY_RUN_MODE=monthly_rebalance : 1st-of-month 09:15 AM IST Top-5 Momentum Rotation Rebalance Alert.
+- MADDY_RUN_MODE=monthly_rebalance : 1st-of-month 09:15 AM IST Top-5 Momentum Rotation Auto Paper Sell + Buy & Alert.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from journal_sync import (
     IST,
     append_signals_to_github,
     check_and_apply_gtt_exits,
+    compute_indian_delivery_bill,
     is_cloud_sync_configured,
     log_activity,
     pull_journal_from_github,
@@ -338,8 +339,199 @@ def _try_auto_paper_buys(
 
 
 
-def run_monthly_rebalance_alert(ist_now: str, capital: float) -> None:
-    """Send 1st-of-month Top-5 Momentum Rotation Rebalance Card to Telegram."""
+def _execute_auto_rebalance_paper(
+    plan: dict,
+    stock_data: dict,
+    ist_now: str,
+    capital: float,
+) -> dict:
+    """
+    Idempotent Auto Paper SELL + BUY for Top-5 Momentum Rotation only.
+    - Strictly isolated to setup starting with 'Momentum' (never touches Balanced/manual trades).
+    - Paper journal only (broker_feed stays READ_ONLY = True).
+    - Single atomic push_journal_to_github() at the end.
+    """
+    summary = {"sold": [], "bought": [], "kept": [], "skipped": "", "synced": False}
+    if not is_cloud_sync_configured():
+        summary["skipped"] = "Cloud sync not configured (GITHUB_TOKEN / GITHUB_REPO missing)."
+        return summary
+
+    journal_df, j_status = pull_journal_from_github()
+    if journal_df is None:
+        if "not found" in str(j_status).lower() or "404" in str(j_status):
+            journal_df = pd.DataFrame()
+        else:
+            summary["skipped"] = f"Could not pull cloud journal ({j_status})."
+            return summary
+
+    journal_df = journal_df.copy()
+    tbl = plan.get("table", pd.DataFrame())
+    shield_active = bool(plan.get("shield_active", False))
+    desired_map = {}
+    if not shield_active and tbl is not None and not tbl.empty:
+        for _, r in tbl.iterrows():
+            desired_map[str(r["Ticker"]).strip()] = r
+
+    ist_ts_str = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
+
+    # Helper to get latest NSE close price
+    def _latest_price(sym: str, fallback: float = 0.0) -> float:
+        df_s = stock_data.get(sym)
+        if df_s is not None and not df_s.empty and "Close" in df_s.columns:
+            try:
+                px = float(df_s["Close"].iloc[-1])
+                if px > 0:
+                    return round(px, 2)
+            except Exception:
+                pass
+        return round(float(fallback), 2)
+
+    # Step A: Auto Paper SELL dropped Momentum positions (or ALL Momentum on Bear Shield)
+    open_mom_tickers = set()
+    if not journal_df.empty and "status" in journal_df.columns and "setup" in journal_df.columns:
+        for idx, row in journal_df.iterrows():
+            st = str(row.get("status", "")).upper().strip()
+            setup_str = str(row.get("setup", "")).strip()
+            if st != "OPEN" or not setup_str.startswith("Momentum"):
+                continue
+
+            ticker = str(row.get("ticker", "")).strip()
+            if not shield_active and ticker in desired_map:
+                open_mom_tickers.add(ticker)
+                summary["kept"].append(ticker)
+                continue
+
+            entry_p = safe_float(row.get("entry_price"), 0.0)
+            qty = safe_float(row.get("qty"), 0.0)
+            exit_p = _latest_price(ticker, fallback=entry_p)
+            if entry_p <= 0 or qty <= 0 or exit_p <= 0:
+                continue
+
+            bill = compute_indian_delivery_bill(entry_p, exit_p, qty, is_nse=True)
+            reason = "BEAR_SHIELD_EXIT" if shield_active else "REBALANCE_SELL"
+            journal_df.at[idx, "status"] = "CLOSED"
+            journal_df.at[idx, "exit_date"] = ist_ts_str
+            journal_df.at[idx, "exit_price"] = exit_p
+            journal_df.at[idx, "realized_pnl"] = bill["net_in_hand"]
+            journal_df.at[idx, "net_pnl_pct"] = bill["net_pct"]
+            journal_df.at[idx, "result"] = reason
+            summary["sold"].append({
+                "ticker": ticker,
+                "qty": int(qty),
+                "entry_price": entry_p,
+                "exit_price": exit_p,
+                "net_pnl": bill["net_in_hand"],
+                "net_pct": bill["net_pct"],
+                "charges": bill["total_charges"],
+                "reason": reason,
+            })
+
+    # Recompute equity & free cash after Step A sells
+    realized = 0.0
+    invested_cost = 0.0
+    invested_val = 0.0
+    if not journal_df.empty and "status" in journal_df.columns:
+        closed_mask = journal_df["status"].astype(str).str.upper() == "CLOSED"
+        if "realized_pnl" in journal_df.columns:
+            realized = float(pd.to_numeric(journal_df.loc[closed_mask, "realized_pnl"], errors="coerce").fillna(0.0).sum())
+        open_mask = journal_df["status"].astype(str).str.upper() == "OPEN"
+        for _, r in journal_df.loc[open_mask].iterrows():
+            tk = str(r.get("ticker", "")).strip()
+            ep = safe_float(r.get("entry_price"), 0.0)
+            q = safe_float(r.get("qty"), 0.0)
+            lp = _latest_price(tk, fallback=ep)
+            invested_cost += ep * q
+            invested_val += lp * q
+
+    free_cash = max(0.0, capital + realized - invested_cost)
+    live_equity = capital + realized - invested_cost + invested_val
+
+    # Step B: Auto Paper BUY new Top-5 Momentum leaders (skipped if Bear Shield active)
+    new_rows = []
+    if not shield_active and desired_map:
+        next_id = (
+            int(pd.to_numeric(journal_df["id"], errors="coerce").max()) + 1
+            if (not journal_df.empty and "id" in journal_df.columns and pd.to_numeric(journal_df["id"], errors="coerce").notna().any())
+            else 1
+        )
+        slot_budget = live_equity / max(len(desired_map), 5)
+        for ticker, r in desired_map.items():
+            if ticker in open_mom_tickers:
+                continue
+            # Also avoid duplicating if already OPEN under any setup
+            if (
+                not journal_df.empty
+                and "status" in journal_df.columns
+                and "ticker" in journal_df.columns
+                and ((journal_df["status"].astype(str).str.upper() == "OPEN") & (journal_df["ticker"].astype(str).str.strip() == ticker)).any()
+            ):
+                summary["kept"].append(f"{ticker} (already open)")
+                continue
+
+            entry_p = round(safe_float(r["Price"], 0.0), 2)
+            if entry_p <= 0:
+                continue
+            alloc = min(free_cash, slot_budget)
+            qty = int(alloc // entry_p)
+            if qty <= 0:
+                continue
+
+            crash_sl = round(safe_float(r.get("CrashStop(-10%)"), entry_p * 0.90), 2)
+            # Keep target > 0 so journal_sync.py daily GTT keeps monitoring CrashStop(-10%)
+            target_px = round(entry_p * 2.50, 2)
+            free_cash -= entry_p * qty
+            new_row = {
+                "id": next_id,
+                "ticker": ticker,
+                "sector": str(r.get("Sector", get_sector(ticker))),
+                "setup": "Momentum · Top-5 Rotation",
+                "entry_date": ist_ts_str,
+                "entry_price": entry_p,
+                "stop_loss": crash_sl,
+                "target": target_px,
+                "qty": float(qty),
+                "status": "OPEN",
+                "exit_date": "",
+                "exit_price": "",
+                "realized_pnl": 0.0,
+                "net_pnl_pct": 0.0,
+                "result": "OPEN",
+            }
+            next_id += 1
+            new_rows.append(new_row)
+            summary["bought"].append(new_row)
+
+    # Step C: Single atomic cloud save if anything changed
+    if summary["sold"] or new_rows:
+        updated_df = pd.concat([pd.DataFrame(new_rows), journal_df], ignore_index=True) if new_rows else journal_df
+        ok_push, push_msg = push_journal_to_github(
+            updated_df,
+            commit_msg=f"Auto Rebalance Paper ({len(summary['sold'])} sell, {len(new_rows)} buy) at {ist_now}",
+        )
+        summary["synced"] = ok_push
+        print("Auto Rebalance Cloud Sync:", ok_push, push_msg)
+        for s in summary["sold"]:
+            log_activity(
+                "AUTO_PAPER_SELL",
+                s["ticker"],
+                f"{s['reason']} | Qty {s['qty']} @ ₹{s['exit_price']:,.2f} | Net ₹{s['net_pnl']:+,.2f} ({s['net_pct']:+.2f}%)",
+                source="BOT_REBALANCE",
+            )
+        for b in summary["bought"]:
+            log_activity(
+                "AUTO_PAPER_BUY",
+                b["ticker"],
+                f"Momentum Top-5 | Qty {int(b['qty'])} @ ₹{b['entry_price']:,.2f} | CrashStop ₹{b['stop_loss']:,.2f}",
+                source="BOT_REBALANCE",
+            )
+    else:
+        summary["synced"] = True
+
+    return summary
+
+
+def run_monthly_rebalance_alert(ist_now: str, capital: float, auto_rebalance_paper: bool = True) -> None:
+    """1st-of-month Top-5 Momentum Rotation Auto Paper SELL + BUY + Telegram Card."""
     nifty_df = fetch_ohlcv(BENCHMARK_TICKER, period="15mo")
     stock_data = load_watchlist_data(DEFAULT_WATCHLIST, period="15mo")
     if nifty_df.empty or not stock_data:
@@ -356,6 +548,10 @@ def run_monthly_rebalance_alert(ist_now: str, capital: float) -> None:
     )
     tbl = plan.get("table", pd.DataFrame())
     mode_lbl = str(plan.get("mode", "NO DATA"))
+
+    exec_summary = None
+    if auto_rebalance_paper:
+        exec_summary = _execute_auto_rebalance_paper(plan, stock_data, ist_now, capital)
 
     lines = [
         f"🟣 MADDY AI — TOP-5 MOMENTUM REBALANCE ({ist_now})",
@@ -375,12 +571,43 @@ def run_monthly_rebalance_alert(ist_now: str, capital: float) -> None:
     else:
         lines.append("No qualifying momentum leaders above EMA50 right now.")
 
+    if exec_summary is not None:
+        lines.append("")
+        lines.append("🤖 AUTO PAPER EXECUTION (Broker stays READ-ONLY):")
+        if exec_summary.get("skipped"):
+            lines.append(f"• Skipped: {exec_summary['skipped']}")
+        else:
+            if exec_summary["sold"]:
+                lines.append(f"• SOLD ({len(exec_summary['sold'])}):")
+                for s in exec_summary["sold"]:
+                    lines.append(
+                        f"  - {s['ticker']} Qty {s['qty']} @ ₹{s['exit_price']:,.2f} | "
+                        f"Net ₹{s['net_pnl']:+,.2f} ({s['net_pct']:+.2f}%) | Chg ₹{s['charges']:,.2f} [{s['reason']}]"
+                    )
+            if exec_summary["bought"]:
+                lines.append(f"• BOUGHT ({len(exec_summary['bought'])}):")
+                for b in exec_summary["bought"]:
+                    lines.append(
+                        f"  - {b['ticker']} Qty {int(b['qty'])} @ ₹{b['entry_price']:,.2f} | CrashStop ₹{b['stop_loss']:,.2f}"
+                    )
+            if exec_summary["kept"]:
+                lines.append(f"• KEPT: {', '.join(exec_summary['kept'])}")
+            if not exec_summary["sold"] and not exec_summary["bought"]:
+                lines.append("• No changes needed today (portfolio already aligned).")
+            if not exec_summary["synced"]:
+                lines.append("• ⚠️ Warning: GitHub Cloud sync failed.")
+
     lines.append("")
     lines.append("Note: Daily Balanced (Fixed TP) scan continues separately at 3:10 PM IST.")
     msg = "\n".join(lines)
     ok, info = send_telegram_alert(msg)
     print("Sent monthly rebalance alert:", ok, info)
-    log_activity("MONTHLY_REBALANCE", "TOP5_MOM", f"{mode_lbl} | {len(tbl) if tbl is not None else 0} pick(s)", source="BOT")
+    log_activity(
+        "MONTHLY_REBALANCE",
+        "TOP5_MOM",
+        f"{mode_lbl} | {len(tbl) if tbl is not None else 0} pick(s) | auto_paper={auto_rebalance_paper}",
+        source="BOT",
+    )
 
 
 def main() -> None:
@@ -389,6 +616,7 @@ def main() -> None:
     sl_mult = float(os.environ.get("MADDY_SL_MULT", "2.0"))
     tp_mult = float(os.environ.get("MADDY_TP_MULT", "3.5"))
     auto_paper_buy = os.environ.get("MADDY_AUTO_PAPER_BUY", "true").strip().lower() in ("1", "true", "yes", "on")
+    auto_rebalance_paper = os.environ.get("MADDY_AUTO_REBALANCE_PAPER", "true").strip().lower() in ("1", "true", "yes", "on")
 
     ist_dt = datetime.now(IST)
     ist_now = ist_dt.strftime("%d %b %Y, %I:%M %p IST")
@@ -400,7 +628,7 @@ def main() -> None:
 
     # Mode 0b: 1st-of-month Top-5 Momentum Rotation Rebalance Alert
     if run_mode == "monthly_rebalance":
-        run_monthly_rebalance_alert(ist_now, capital)
+        run_monthly_rebalance_alert(ist_now, capital, auto_rebalance_paper=auto_rebalance_paper)
         return
 
     if ist_dt.strftime("%Y-%m-%d") in NSE_HOLIDAYS and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
