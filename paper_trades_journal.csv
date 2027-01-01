@@ -1,4 +1,8 @@
 id,ticker,sector,setup,entry_date,entry_price,stop_loss,target,qty,status,exit_date,exit_price,realized_pnl,net_pnl_pct,result
+129,KOTAKBANK.NS,Banking,Momentum · Top-5 Rotation,2027-01-01 17:23,519.1,467.19,1297.75,36.0,OPEN,,,0.0,0.0,OPEN
+130,EICHERMOT.NS,Auto,Momentum · Top-5 Rotation,2027-01-01 17:23,8846.0,7961.4,22115.0,2.0,OPEN,,,0.0,0.0,OPEN
+131,APOLLOHOSP.NS,Healthcare,Momentum · Top-5 Rotation,2027-01-01 17:23,9628.5,8665.65,24071.25,1.0,OPEN,,,0.0,0.0,OPEN
+132,HAL.NS,Defence,Momentum · Top-5 Rotation,2027-01-01 17:23,5380.5,4842.45,13451.25,3.0,OPEN,,,0.0,0.0,OPEN
 128,HAL.NS,Defence,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO SL HIT,2026-12-21 04:22,5872.5,5577.21,6522.13,3.0,CLOSED,2026-12-29 15:30,5577.21,-940.04,-5.34,LOSS
 127,HINDUNILVR.NS,FMCG,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Gap Fill Reclaim · AUTO TRAIL SL HIT,2026-11-27 00:32,2141.8,2156.82,2346.5,9.0,CLOSED,2026-12-17 15:30,2156.82,76.14,0.4,WIN
 126,TRENT.NS,Consumer,EMA20 Trend + RS Leader + Bullish FVG 50% Test + Breakaway Gap & Go · AUTO TRAIL SL HIT,2026-11-22 13:59,3256.1,3260.98,3593.67,6.0,CLOSED,2026-12-10 15:30,3260.98,-30.23,-0.15,LOSS
