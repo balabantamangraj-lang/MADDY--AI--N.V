@@ -2228,8 +2228,6 @@ with tab5:
                 f'{_spark_svg}</div>'
             )
             c_info.markdown(_card_html, unsafe_allow_html=True)
-            if c_ch.button("📉 Chart", key=f"p5_ch_{r['id']}", width="stretch"):
-                jump_to_chart(str(r["ticker"]))
             _tv_raw = str(r["ticker"]).strip()
             _tv_sym = (
                 "NSE:" + _tv_raw[:-3].replace("&", "_").replace("-", "_")
@@ -2238,17 +2236,17 @@ with tab5:
             )
             _tv_logo_svg = (
                 '<svg width="15" height="15" viewBox="0 0 36 28" fill="none" xmlns="http://www.w3.org/2000/svg" '
-                'style="vertical-align:middle;margin-right:5px;flex-shrink:0;">'
+                'style="vertical-align:middle;margin-right:6px;flex-shrink:0;">'
                 '<path d="M14 22H7V11H0V4h14v18zM28 22h-8l7.5-18h8L28 22z" fill="#FFFFFF"/>'
                 '<circle cx="20" cy="8" r="4" fill="#FFFFFF"/></svg>'
             )
             c_ch.markdown(
                 f'<a href="https://in.tradingview.com/chart/?symbol={_tv_sym}" target="_blank" rel="noopener noreferrer" '
                 f'style="display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;'
-                f'margin-top:6px;padding:7px 8px;border-radius:8px;text-decoration:none;'
+                f'padding:8px 10px;border-radius:8px;text-decoration:none;'
                 f'background:#131722;border:1px solid rgba(41,98,255,0.65);color:#FFFFFF;'
-                f'font-family:Inter,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.1px;">'
-                f'{_tv_logo_svg}<span>TradingView</span></a>',
+                f'font-family:Inter,sans-serif;font-size:12.5px;font-weight:700;letter-spacing:0.1px;">'
+                f'{_tv_logo_svg}<span>Chart</span></a>',
                 unsafe_allow_html=True,
             )
             if c_act.button("Close @ LTP" if is_admin else "🔒 Close @ LTP", key=f"close_{r['id']}", width="stretch", disabled=not is_admin):
