@@ -5,6 +5,7 @@ Deploy free from your phone via GitHub + Streamlit Community Cloud!
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sqlite3
@@ -2042,7 +2043,8 @@ with tab5:
     p1.metric("Total Equity (Stocks + Cash)", f"{curr}{virtual_equity:,.2f}", _fmt_signed_curr(total_net_pnl))
     p2.metric("Open Trades P&L", _fmt_signed_curr(unrealized_pnl), f"{len(open_df)} Open")
     p3.metric("Closed Trades P&L", _fmt_signed_curr(realized_pnl), f"{len(closed_df)} Closed")
-    p4.metric("Portfolio Heat (Max 5%)", f"{port_heat_pct:.2f}%", "SAFE" if not kill_switch_hit else "HALTED")
+    _heat_status = "HALTED" if kill_switch_hit else ("HIGH (>5%)" if port_heat_pct > 5.0 else "SAFE")
+    p4.metric("Portfolio Heat (Max 5%)", f"{port_heat_pct:.2f}%", _heat_status)
 
     c_inv, c_cash = st.columns(2)
     c_inv.metric("Invested in Stocks (Current Value)", f"{curr}{holdings_val:,.2f}", f"Cost: {curr}{invested_cost:,.2f}")
@@ -2188,6 +2190,130 @@ with tab5:
         _weak_sectors_set = set()
 
     # Open Positions Management
+    _tv_raw_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 28" fill="none">'
+        '<path d="M14 22H7V11H0V4h14v18zM28 22h-8l7.5-18h8L28 22z" fill="#FFFFFF"/>'
+        '<circle cx="20" cy="8" r="4" fill="#FFFFFF"/></svg>'
+    )
+    _tv_logo_uri = "data:image/svg+xml;base64," + base64.b64encode(_tv_raw_svg.encode("utf-8")).decode("ascii")
+    _tv_logo_img = (
+        f'<img src="{_tv_logo_uri}" alt="TV" width="15" height="12" '
+        'style="display:inline-block;vertical-align:middle;margin-right:6px;flex-shrink:0;"/>'
+    )
+
+    def _render_trade_details_content(
+        tr: Dict[str, Any],
+        cur_ltp: float,
+        currency_sym: str,
+        eq_val: float,
+        tv_symbol: str,
+    ) -> None:
+        _sym = str(tr.get("ticker", ""))
+        _sec = str(tr.get("sector", "General"))
+        _setup_raw = str(tr.get("setup", "") or "")
+        _is_m = "momentum" in _setup_raw.lower()
+        _strat_label = "🟣 Momentum · Top-5 Rotation" if _is_m else "🔵 Balanced"
+        _entry = float(tr.get("entry_price", 0.0) or 0.0)
+        _qty = float(tr.get("qty", 0.0) or 0.0)
+        _sl = float(tr.get("stop_loss", 0.0) or 0.0)
+        _tp = float(tr.get("target", 0.0) or 0.0)
+        _invested = _entry * _qty
+        _cur_val = cur_ltp * _qty
+        _bill = compute_indian_delivery_bill(_entry, cur_ltp, _qty, is_nse=_sym.endswith(".NS"))
+        _gross_pnl = float(_bill["gross_pnl"])
+        _tot_chg = float(_bill["total_charges"])
+        _net_pnl = float(_bill["net_in_hand"])
+        _net_pct = float(_bill["net_pct"])
+        _gross_pct = ((cur_ltp - _entry) / _entry * 100.0) if _entry > 0 else 0.0
+        _sl_dist_pct = ((cur_ltp - _sl) / cur_ltp * 100.0) if cur_ltp > 0 else 0.0
+        _tp_away_pct = ((_tp - cur_ltp) / cur_ltp * 100.0) if cur_ltp > 0 else 0.0
+        _risk_per_share = max(0.0, _entry - _sl)
+        _risk_rs = _risk_per_share * _qty
+        _risk_eq_pct = (_risk_rs / eq_val * 100.0) if eq_val > 0 else 0.0
+        _r_mult_str = f"{((cur_ltp - _entry) / _risk_per_share):+.2f}R" if _risk_per_share > 0 else "N/A"
+        _entry_dt_raw = str(tr.get("entry_date", "") or "")
+        _entry_fmt = _entry_dt_raw
+        _hold_str = "—"
+        try:
+            _ts = pd.Timestamp(_entry_dt_raw)
+            if _ts.tzinfo is None:
+                _ts_ist = _ts.tz_localize(IST)
+            else:
+                _ts_ist = _ts.tz_convert(IST)
+            _now_ist = pd.Timestamp.now(tz=IST)
+            _hold_days = max(0, (_now_ist.normalize() - _ts_ist.normalize()).days)
+            _has_time = not (_ts_ist.hour == 0 and _ts_ist.minute == 0 and _ts_ist.second == 0)
+            _entry_fmt = _ts_ist.strftime("%d %b %Y, %I:%M %p IST") if _has_time else _ts_ist.strftime("%d %b %Y")
+            _hold_str = f"{_hold_days} {'day' if _hold_days == 1 else 'days'}"
+        except Exception:
+            pass
+        _badge_col = "#10B981" if _net_pnl >= 0 else "#F43F5E"
+        _net_sign = "+" if _net_pnl >= 0 else "-"
+        st.markdown(
+            f'<div style="background:#0B1324;border:1px solid #1E3A5F;border-left:4px solid {_badge_col};'
+            f'border-radius:12px;padding:12px 14px;margin-bottom:10px;color:#E6EDF7;font-family:Inter,sans-serif;">'
+            f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">'
+            f'<div><span style="font-size:17px;font-weight:800;color:#FFFFFF;">{_sym}</span>'
+            f'<div style="font-size:11.5px;color:#93C5FD;margin-top:2px;">{_strat_label} · {_sec}</div></div>'
+            f'<div style="font-size:12.5px;font-weight:700;color:{_badge_col};background:{_badge_col}22;'
+            f'border:1px solid {_badge_col}55;padding:4px 10px;border-radius:999px;">'
+            f'Net {_net_sign}{currency_sym}{abs(_net_pnl):,.2f} ({_net_pct:+.2f}%)</div></div></div>',
+            unsafe_allow_html=True,
+        )
+        m1, m2 = st.columns(2)
+        m1.metric("Entry (IST)", _entry_fmt)
+        m2.metric("Holding Days", _hold_str)
+        m3, m4 = st.columns(2)
+        m3.metric("Quantity", f"{_qty:g}")
+        m4.metric("Entry Price", f"{currency_sym}{_entry:,.2f}")
+        m5, m6 = st.columns(2)
+        m5.metric("Live LTP", f"{currency_sym}{cur_ltp:,.2f}", f"{_gross_pct:+.2f}%")
+        m6.metric("Current Value", f"{currency_sym}{_cur_val:,.2f}", f"Cost: {currency_sym}{_invested:,.2f}")
+        m7, m8 = st.columns(2)
+        m7.metric("Gross P&L", f"{'+' if _gross_pnl >= 0 else '-'}{currency_sym}{abs(_gross_pnl):,.2f}")
+        m8.metric("Est. Delivery Charges", f"{currency_sym}{_tot_chg:,.2f}")
+        m9, m10 = st.columns(2)
+        m9.metric("Stop-Loss", f"{currency_sym}{_sl:,.2f}", f"{_sl_dist_pct:.2f}% from LTP")
+        m10.metric("Target", f"{currency_sym}{_tp:,.2f}", f"{_tp_away_pct:+.2f}% away")
+        m11, m12 = st.columns(2)
+        m11.metric("Risk at SL", f"{currency_sym}{_risk_rs:,.2f}", f"{_risk_eq_pct:.2f}% of Equity")
+        m12.metric("Current R-Multiple", _r_mult_str)
+        st.caption(
+            f"Charges breakdown ({'NSE Delivery' if _sym.endswith('.NS') else 'Standard'}): "
+            f"Brokerage {currency_sym}{_bill['brokerage']:.2f} · STT {currency_sym}{_bill['stt']:.2f} · "
+            f"Govt/Txn {currency_sym}{_bill['other_govt']:.2f} · DP {currency_sym}{_bill['dp_charge']:.2f}"
+        )
+        st.markdown(
+            f'<a href="https://in.tradingview.com/chart/?symbol={tv_symbol}" target="_blank" rel="noopener noreferrer" '
+            f'style="display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;'
+            f'padding:9px 12px;margin-top:6px;border-radius:9px;text-decoration:none;'
+            f'background:#131722;border:1px solid rgba(41,98,255,0.75);color:#FFFFFF;'
+            f'font-family:Inter,sans-serif;font-size:13px;font-weight:700;">'
+            f'{_tv_logo_img}<span>Open {tv_symbol} on TradingView</span></a>',
+            unsafe_allow_html=True,
+        )
+
+    if hasattr(st, "dialog"):
+        @st.dialog("Trade Details", width="small")
+        def _open_trade_details_dialog(
+            tr: Dict[str, Any],
+            cur_ltp: float,
+            currency_sym: str,
+            eq_val: float,
+            tv_symbol: str,
+        ) -> None:
+            _render_trade_details_content(tr, cur_ltp, currency_sym, eq_val, tv_symbol)
+    else:
+        def _open_trade_details_dialog(
+            tr: Dict[str, Any],
+            cur_ltp: float,
+            currency_sym: str,
+            eq_val: float,
+            tv_symbol: str,
+        ) -> None:
+            with st.expander(f"ℹ️ Trade Details — {tr.get('ticker', '')}", expanded=True):
+                _render_trade_details_content(tr, cur_ltp, currency_sym, eq_val, tv_symbol)
+
     st.subheader("Open Paper Positions")
     st.caption("Auto-GTT Active: SL ya Target touch hote hi position apne aap close hoke GitHub Cloud mein save ho jayegi (Manual Close bhi available hai).")
     if open_df.empty:
@@ -2234,21 +2360,17 @@ with tab5:
                 if _tv_raw.endswith(".NS")
                 else ("NSE:NIFTY" if _tv_raw == "^NSEI" else ("NSE:BANKNIFTY" if _tv_raw == "^NSEBANK" else _tv_raw))
             )
-            _tv_logo_svg = (
-                '<svg width="15" height="15" viewBox="0 0 36 28" fill="none" xmlns="http://www.w3.org/2000/svg" '
-                'style="vertical-align:middle;margin-right:6px;flex-shrink:0;">'
-                '<path d="M14 22H7V11H0V4h14v18zM28 22h-8l7.5-18h8L28 22z" fill="#FFFFFF"/>'
-                '<circle cx="20" cy="8" r="4" fill="#FFFFFF"/></svg>'
-            )
             c_ch.markdown(
                 f'<a href="https://in.tradingview.com/chart/?symbol={_tv_sym}" target="_blank" rel="noopener noreferrer" '
                 f'style="display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;'
-                f'padding:8px 10px;border-radius:8px;text-decoration:none;'
+                f'padding:8px 10px;margin-bottom:6px;border-radius:8px;text-decoration:none;'
                 f'background:#131722;border:1px solid rgba(41,98,255,0.65);color:#FFFFFF;'
                 f'font-family:Inter,sans-serif;font-size:12.5px;font-weight:700;letter-spacing:0.1px;">'
-                f'{_tv_logo_svg}<span>Chart</span></a>',
+                f'{_tv_logo_img}<span>Chart</span></a>',
                 unsafe_allow_html=True,
             )
+            if c_ch.button("ℹ️ Details", key=f"det_{r['id']}", width="stretch"):
+                _open_trade_details_dialog(r.to_dict(), float(ltp), curr, float(virtual_equity), _tv_sym)
             if c_act.button("Close @ LTP" if is_admin else "🔒 Close @ LTP", key=f"close_{r['id']}", width="stretch", disabled=not is_admin):
                 st.session_state["_confirm_close_id"] = int(r["id"])
             if st.session_state.get("_confirm_close_id") == int(r["id"]):
